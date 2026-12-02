@@ -14,7 +14,7 @@ from asmgen.asmblocks.op import register_type as rgt
 
 from ...models.lsc import liveness
 from ...models.lsc import classes
-from ...models.lsc.rename import bounded, rename_straight, rename_temporaries
+from ...models.lsc.rename import bounded, rename_straight, rename_temporaries, ways_of
 from ...schedulers.list_scheduler import list_scheduler, register_budget, _key
 
 SECTIONS = ("prologue", "body", "epilogue", "tail", "subtail")
@@ -23,13 +23,21 @@ SECTIONS = ("prologue", "body", "epilogue", "tail", "subtail")
 def _flexible(context, groups):
     """
     Whether a data register's value may move to another register: its
-    component's registers not fixed by the user (--COMP-data-regs), not a
-    register group's (consecutive registers: renamed as a unit, not yet)
+    component's registers not fixed by the user (--COMP-data-regs), and a
+    register group's renamed as a unit - its ways taken together, aligned -
+    where the group is a plain one (a structure's parts, each its own set,
+    are not)
     """
     def flexible(key):
         comp = key[0]
         fixed = context.params.get(f"{comp}-data-regs")
-        return comp not in groups and not (fixed is not None and fixed.value)
+        if fixed is not None and fixed.value:
+            return False
+        group = groups.get(comp)
+        # only a group one instruction names whole (VEC_GROUP) is renamed as a
+        # unit; a split group's parts (fmlal's, fmlalb's) each its own register
+        # of an interleaved whole, and pinned by its stores
+        return group is None or (2 == len(group) and "VEC_GROUP" == group[1])
     return flexible
 
 
@@ -179,13 +187,15 @@ class schedule_stage(stage):
         touched = {k for op in ops for p in range(len(op.indices))
                    for k in [liveness.data_key(op, p)] if k is not None}
         held = {k for k in liveness.live_in(ops, end) & end if mine(k) and k not in touched}
-        limit = max(1, budget.registers.get("vreg", 0) - len(held))
+        limit = max(1, budget.registers.get("vreg", 0)
+                    - sum(ways_of(k, program.groups) for k in held))
         prefer = str(self.params["rename-from"].value or "new")
         if prefer not in ("new", "dead", "distance"):
             raise ValueError(f"--rename-from {prefer}: new, dead or distance")
-        rename_straight(ops, end, limit, _flexible(self.context, program.groups), tags, prefer)
+        rename_straight(ops, end, limit, _flexible(self.context, program.groups), tags, prefer,
+                        groups=program.groups)
         # the register model left out only where the names bound what's live
-        return bounded(ops, limit, tags)
+        return bounded(ops, limit, tags, program.groups)
 
     def progress(self):
         try:
@@ -283,14 +293,16 @@ class schedule_stage(stage):
                                     # more - those it reads without writing
                                     # first held all along
                                     held = {k for k in liveness.exposed(op.block) if rgt.VEC == k[2]}
-                                    limit = max(1, inner_budget.registers["vreg"] - len(held))
+                                    limit = max(1, inner_budget.registers["vreg"]
+                                                - sum(ways_of(k, program.groups) for k in held))
                                     if rename_temporaries(op.block, limit):
                                         op.refresh()
                                     # the body's names bound what's live at once:
                                     # the emitter frees nothing by hand within it
                                     # and checks no peak (ADDRESSING_PLAN 6.6.7)
                                     op.info["renamed"] = bounded(
-                                        op.block, inner_budget.registers["vreg"], frozenset((rgt.VEC,)))
+                                        op.block, inner_budget.registers["vreg"], frozenset((rgt.VEC,)),
+                                        program.groups)
                                 inner, _ = scheduler(list(op.block), loop=True, budget=inner_budget,
                                                      groups=program.groups)
                                 op.block = inner

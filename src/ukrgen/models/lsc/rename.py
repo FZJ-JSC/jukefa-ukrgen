@@ -64,8 +64,21 @@ def rename_temporaries(body: list, limit: int, types=(rgt.VEC,)) -> int:
     return renamed
 
 
+def ways_of(key, groups: dict) -> int:
+    """
+    The registers a name holds: a group's ways where its component is one - a
+    plain group of consecutive registers, renamed as a unit - one otherwise
+
+    :param key: a data register's key (component, number, register type)
+    :param groups: component -> its group, the program's
+    :return: the registers the name occupies
+    """
+    group = groups.get(key[0])
+    return group[0] if group is not None and 2 == len(group) and "VEC_GROUP" == group[1] else 1
+
+
 def rename_straight(ops: list, end: set, limit: int, flexible, tags: frozenset[str],
-                    prefer: str = "new") -> int:
+                    prefer: str = "new", groups: dict | None = None) -> int:
     """
     A straight-line section's flexible values onto at most limit names of a
     register file at once. A value whose life lies in the section - a full
@@ -83,7 +96,9 @@ def rename_straight(ops: list, end: set, limit: int, flexible, tags: frozenset[s
     the scheduler keeps: no order it gives holds more.
     :return: the values renamed
     """
+    groups = groups or {}
     mine = lambda k: k is not None and classes.TAGS.get(k[2]) in tags
+    size = lambda k: ways_of(k, groups)
     rw = []
     for op in ops:
         reads = {k for p in op.reads or [] for k in [liveness.data_key(op, p)] if mine(k)}
@@ -117,15 +132,37 @@ def rename_straight(ops: list, end: set, limit: int, flexible, tags: frozenset[s
         spans.setdefault(k, []).append((first, len(ops), False))
     taken = {k: [(f, l) for f, l, m in ss if not m] for k, ss in spans.items()}
     in_use = {k for k, ss in taken.items() if ss}
-    clear = lambda name, f, l: all(e < f or b > l for b, e in taken.get(name, []))
+
+    def registers(name) -> range:
+        return range(name[1], name[1] + size(name))
+
+    def clear(name, f, l) -> bool:
+        """
+        Whether name's registers are free through f..l: no other name's
+        overlapping span holds one of them - a group's ways at once, and a
+        single register of another's group a clash too
+        """
+        wanted = set(registers(name))
+        for other, spans_ in taken.items():
+            if other[2] != name[2]:
+                continue
+            for b, e in spans_:
+                if not (e < f or b > l) and wanted & set(registers(other)):
+                    return False
+        return True
+
+    occupied = lambda: sum(size(n) for n in in_use)
     plan = []
     # in order of their first write - ties by name: the same names every run
     # (no set's order, which follows string hashing)
     order = lambda k: (k[0], k[1])
     for f, l, k in sorted(((f, l, k) for k, ss in spans.items() for f, l, m in ss if m),
                           key=lambda v: (v[0], v[1], order(v[2]))):
-        free = sorted((n for n in in_use if n != k and n[2] == k[2] and clear(n, f, l)), key=order)
-        own = k in in_use or ("new" == prefer and len(in_use) < limit)
+        # a name may be taken where its registers are free through the value's
+        # life, and a group's start aligned as the ISA's groups must be
+        free = sorted((n for n in in_use if n != k and n[2] == k[2] and size(n) == size(k)
+                       and 0 == n[1] % size(k) and clear(n, f, l)), key=order)
+        own = k in in_use or ("new" == prefer and occupied() + size(k) <= limit)
         if own or not free:
             in_use.add(k)
             taken.setdefault(k, []).append((f, l))
@@ -149,7 +186,7 @@ def rename_straight(ops: list, end: set, limit: int, flexible, tags: frozenset[s
     return len(plan)
 
 
-def bounded(ops: list, limit: int, tags: frozenset[str]) -> bool:
+def bounded(ops: list, limit: int, tags: frozenset[str], groups: dict | None = None) -> bool:
     """
     Whether a section's names of a register file bound what's live at once:
     no more names than limit - a name holds one value at a time, but names
@@ -157,5 +194,7 @@ def bounded(ops: list, limit: int, tags: frozenset[str]) -> bool:
     fixed) overlap freely otherwise
     """
     mine = lambda k: k is not None and classes.TAGS.get(k[2]) in tags
-    return len({k for op in ops for p in range(len(op.indices))
-                for k in [liveness.data_key(op, p)] if mine(k)}) <= limit
+    groups = groups or {}
+    names = {k for op in ops for p in range(len(op.indices))
+             for k in [liveness.data_key(op, p)] if mine(k)}
+    return sum(ways_of(k, groups) for k in names) <= limit
