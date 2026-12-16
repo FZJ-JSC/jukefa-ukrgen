@@ -59,6 +59,70 @@ class offset_planner:
             return self.vl_squared(value[1])
         raise specialization_error(f"no register holds {value}")
 
+    def inline(self, value: tuple) -> bool:
+        """
+        Whether a value is recomputed where it is read rather than kept in a
+        setup register - the allocation's answer to its kept-or-inline
+        question (docs/REGISTER_ALLOCATION.md: decisions)
+        :param value: the value's payload tuple
+        :return: True where it is inline
+        """
+        decisions = self.e.program.decisions or frozenset()
+        if not decisions:
+            return False
+        from ..models.lsc.decision import decision
+        from ..specializers.addresses import value_name
+        return decision("value", (value_name(value, self.e.program),), "inline") in decisions
+
+    def compute(self, value: tuple, dst) -> list[str]:
+        """
+        The instructions of a value's arithmetic into a register, from the
+        value's payload - the inline path: what value_reg computes and keeps,
+        computed here at the read
+        :param value: the value's payload tuple
+        :param dst: the register it is computed into
+        :return: the instructions
+        """
+        kind = value[0]
+        gen = self.e.gen
+        dt = value[1] if "vl_multiple" == kind else value[-1]
+        if "vl_stride" == kind:
+            return [asmops.mul(gen, dst=dst, reg1=self.vl_elements(dt),
+                               reg2=self.stride_reg(value[1], setup=True))]
+        if "vl_squared" == kind:
+            vl = self.vl_elements(dt)
+            return [asmops.mul(gen, dst=dst, reg1=vl, reg2=vl),
+                    asmops.shift_left(gen, reg=dst, bit_count=adt_size(dt).bit_length() - 1)]
+        if "vl_bytes" == kind:
+            vl = gen.isa_setup().vector_length_register(rt=self.e.rt)
+            return asmops.shift_left_from(gen, src=vl, dst=dst,
+                                          bit_count=adt_size(dt).bit_length() - 1)
+        if "vl_multiple" == kind:
+            base = dst if 1 == value[2] else self.e.greg()
+            out = [] if 1 == value[2] else None
+            if out is None:
+                out = asmops.shift_left_from(
+                    gen, src=gen.isa_setup().vector_length_register(rt=self.e.rt), dst=base,
+                    bit_count=adt_size(dt).bit_length() - 1)
+            out += self.scaled_from(dst, base, value[2]) if 1 != value[2] else []
+            return out
+        raise specialization_error(f"no inline arithmetic for {value}")
+
+    def value_source(self, value: tuple, out: list[str]) -> tuple:
+        """
+        A register holding a value, its instructions appended to out - the
+        setup's (kept) or a scratch computed here (inline), which the caller
+        frees after the step
+        :param value: the value's payload tuple
+        :param out: the instructions to append to
+        :return: (the register, whether it is a scratch to free)
+        """
+        if not self.inline(value):
+            return self.value_reg(value), False
+        reg = self.e.greg()
+        out += self.compute(value, reg)
+        return reg, True
+
     def emit_step(self, areg, step: tuple) -> list[str]:
         """
         One step moving areg: one instruction - the scratch multiply three,
@@ -71,22 +135,30 @@ class offset_planner:
             return [asmops.add_vectors(self.e.gen, reg=areg, offset=step[1])]
         if "reg" == kind:
             _, value, op, bit = step
-            source = self.value_reg(value)
+            out = []
+            source, scratch = self.value_source(value, out)
             if not bit:
-                return [asmops.arith(self.e.gen, op, dst=areg, reg1=areg, reg2=source)]
-            return [asmops.shifted(self.e.gen, op, dst=areg, reg1=areg, reg2=source, shift=bit)]
+                out.append(asmops.arith(self.e.gen, op, dst=areg, reg1=areg, reg2=source))
+            else:
+                out.append(asmops.shifted(self.e.gen, op, dst=areg, reg1=areg, reg2=source, shift=bit))
+            if scratch:
+                self.e.rt.unuse_reg("greg", source.idx)
+            return out
         if "mul" == kind:
             _, value, op, count, run = step
-            source = self.value_reg(value)
+            head = []
+            source, freed = self.value_source(value, head)
             try:
                 scratch = self.e.greg()
             except specialization_error:
                 return [line for sub in run for line in self.emit_step(areg, sub)]
             # the product the shorter way - shift-adds (Zba's shNadd) or the
             # count's load and a multiply - then the move
-            out = self.scaled_from(scratch, source, count) + \
+            out = head + self.scaled_from(scratch, source, count) + \
                 [asmops.arith(self.e.gen, op, dst=areg, reg1=areg, reg2=scratch)]
             self.e.rt.unuse_reg("greg", scratch.idx)
+            if freed:
+                self.e.rt.unuse_reg("greg", source.idx)
             return out
         raise specialization_error(f"no instruction for the step {step}")
 

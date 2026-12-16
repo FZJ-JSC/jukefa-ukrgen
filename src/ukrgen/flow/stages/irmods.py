@@ -5,6 +5,7 @@ IR modifications before and after specialization for the ISA
 import logging
 
 from ...models.lsc import allocation
+from ...models.lsc import allocator_decisions
 from ...models.lsc.allocator_decisions import decide
 from ...specializers.addresses import address_speller, value_setup, spells, slice_frames
 from ..stage_param import stage_param
@@ -163,18 +164,19 @@ class post_specialize_irmod_stage(irmod_stage_base):
                                                    self.context.component_dts))
                 speller = address_speller(self.context)
                 speller.spell(p)
+                # the setup's values first: the counted ones ask kept-or-inline,
+                # so they are questions by the time decide answers them
+                value_setup(p)
                 # the paths' operations: the one the allocation took, kept
                 # before anything looks at their neighbours - steps of one path
                 # only merge (docs/REGISTER_ALLOCATION.md: decisions)
-                decide(p, allocation.offsets(p))
+                decide(p, allocation.offsets(p) | allocator_decisions.values(p))
                 speller.merge(p)        # adjacent steps where shorter (ADDRESSING_PLAN 3.2)
         # passes on the steps (ldinc: a walk's step a post-increment)
         for cls in self.on_steps:
             self.run(cls)
         # the values the steps add computed in the IR, at the program's start
         for p in self.context.programs:
-            if spells(p):
-                value_setup(p)
             slice_frames(p)
         if self.params["print-modified-ir"].value:
             raise early_exit("\n\n".join(p.render() for p in self.context.programs))

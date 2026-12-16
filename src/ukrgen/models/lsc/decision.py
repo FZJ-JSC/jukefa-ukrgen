@@ -21,7 +21,9 @@ class decision:
     :param family: what kind of choice it is - "offset", "tail", "loop", "cap"
     :param subject: what it is about - an offset's (polynomial, component), a
         tail's index, a loop's name, a file's tag
-    :param branch: this answer, "taken" by default; `alternative` the other
+    :param branch: this answer, "taken" by default ("kept" for a value that
+                   stays in its register, its alternative "inline"); `alternative`
+                   the other
     """
     family : str
     subject : tuple
@@ -33,6 +35,9 @@ class decision:
         The same question's other answer
         :return: the branch not taken
         """
+        if self.branch in ("kept", "inline"):
+            return decision(self.family, self.subject,
+                            "inline" if "kept" == self.branch else "kept")
         return decision(self.family, self.subject,
                         "plain" if "plain" != self.branch else "taken")
 

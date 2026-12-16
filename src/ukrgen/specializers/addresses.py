@@ -687,6 +687,11 @@ def value_setup(program) -> int:
                            str(values[n][1]), values[n][2]))
         ops = [lsc_value_op("value", writes=[name], reads=_count_reads(values[name]), value=values[name])
                for name in order]
+        for op in ops:
+            if _count_dt(values[op.write_names[0]]) is not None:
+                # kept in its setup register or recomputed where it is read:
+                # the allocation answers (docs/REGISTER_ALLOCATION.md)
+                op.decision = decision("value", (op.write_names[0],), "kept")
         setup = ir_block(name=f"{START_BLOCK}values")
         # the counts the products read, set before them - one per element size
         # their arithmetic is in (docs/REGISTER_ALLOCATION.md: what reads the
