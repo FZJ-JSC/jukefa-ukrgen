@@ -170,7 +170,9 @@ class post_specialize_irmod_stage(irmod_stage_base):
                 # the paths' operations: the one the allocation took, kept
                 # before anything looks at their neighbours - steps of one path
                 # only merge (docs/REGISTER_ALLOCATION.md: decisions)
-                decide(p, allocation.offsets(p) | allocator_decisions.values(p))
+                machine = allocation.resources.of(p, self.context.gen,
+                                                  self.context.component_dts)
+                decide(p, allocation.offsets(p) | allocation.values(p, machine))
                 speller.merge(p)        # adjacent steps where shorter (ADDRESSING_PLAN 3.2)
         # passes on the steps (ldinc: a walk's step a post-increment)
         for cls in self.on_steps:

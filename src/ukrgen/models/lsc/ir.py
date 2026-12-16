@@ -191,6 +191,8 @@ class ir_block:
     advance_in_ir : bool = False
     #: how far ahead its loads run of the body's iteration
     preload_shift : object = None
+    #: per (part, component) how many of its streamed loads run ahead
+    preload_shifts : object = None
     #: section -> its operations, every section of `SECTIONS` a key
     sections : dict[str, list] = field(
         default_factory=lambda: {section: [] for section in SECTIONS})

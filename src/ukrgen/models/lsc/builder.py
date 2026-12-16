@@ -73,6 +73,23 @@ class access_group:
     coord : tuple = ()
     #: what it reads: nothing - it moves data (compute items read)
     reads : tuple = ()
+    #: the split microtile's part it is built for
+    part : int = 0
+
+
+@dataclass(eq=False)
+class _ring_group:
+    """
+    Registers shared by a set of tile coordinates, in one register file and
+    for the parts using them: a split microtile's shared B vectors one group,
+    its per-part broadcasts one group each
+    """
+    comp : str
+    parts : tuple
+    files : frozenset
+    coords : list = field(default_factory=list)
+    base : int = 0
+    ring : int = 0
 
 
 @dataclass
@@ -141,6 +158,7 @@ class program_builder:
         ids = list(part) if isinstance(part, (list, tuple)) else [part]
         self.parts = [(ctx.to_parts[p], ctx.stos[p]) for p in ids]
         self.part, self.stos = self.parts[0]
+        self.part_index = 0
         self.flow = self.comp.dataflow()
         self.addressing = addressing or {}
         self.data_regs = data_regs or {}
@@ -193,7 +211,6 @@ class program_builder:
         self.max_data_regs = dict(max_data_regs or {})
         self.max_preload = dict(max_preload or {})
         self.data_regs = self.fit_registers(dict(self.data_regs))
-
         # the order an operation's components get their data in: which
         # component's memory is touched first
         self.resolve_order = resolve_order or [c.name for c in self.comp.get_components()]
@@ -215,7 +232,37 @@ class program_builder:
         self._phase_scope: list[str] | None = None
         self.addr_setup: dict[tuple[str, int], int] = {}
 
-    # --- registers ---------------------------------------------------------
+    # --- registers ---------------------------------------------------------------
+
+    def max_preload_for(self, comp: str, part: int) -> int | None:
+        """
+        A component's --COMP-max-preload for one part: a number for all parts,
+        a list with one value per part (or one for all), or a mapping indexed
+        by part with an optional 'default'/'all'; None where unset
+
+        :param comp: component whose loads are preloaded
+        :param part: index of the split microtile's part
+        :return: the component's loads moved ahead at most, or None for a step's
+        """
+        value = self.max_preload.get(comp)
+        if value is None:
+            return None
+        if isinstance(value, dict):
+            default = value.get("default", value.get("all"))
+            value = value.get(part, value.get(str(part), default))
+            if value is None:
+                return None
+        if isinstance(value, (list, tuple)):
+            if len(value) == 1:
+                value = value[0]
+            elif part < len(value):
+                value = value[part]
+            else:
+                raise model_error(f"--{comp}-max-preload: {len(value)} values for "
+                                  f"{len(self.parts)} parts")
+            if value is None:
+                return None
+        return int(value)
 
     def fit_registers(self, given: dict) -> dict:
         """
@@ -225,7 +272,12 @@ class program_builder:
         beside the accumulators and the counts given; where not, the inputs
         without counts share what is left - each at least one, as a ring.
         Vector and FP registers count against one file where they share it
-        (AArch64, x86); tiles have their own
+        (AArch64, x86); tiles have their own. A split microtile's component
+        is fitted per register group: its shared coordinates one ring, each
+        part's own coordinates another, each within the file fitting them.
+
+        :param given: per component data registers given (--COMP-data-regs)
+        :return: per component and ring group index the fitted ring count
         """
         rtypes: dict[str, set] = {}
         written: set[str] = set()
@@ -275,7 +327,8 @@ class program_builder:
         # coordinate is in comes from the part and STO using it
         from ...flow.stages.solve import produced_rtype, consumed_rtype
         coord_files: dict[str, dict[tuple, set]] = {c: {} for c in self.coords}
-        for part, stos in self.parts:
+        coord_parts: dict[str, dict[tuple, set]] = {c: {} for c in self.coords}
+        for pi, (part, stos) in enumerate(self.parts):
             for sto, tiling in stos.items():
                 impl = part[sto].impl if sto in part else None
                 stores = {s.component: s.rtype for s in impl.stores} \
@@ -293,6 +346,7 @@ class program_builder:
                             rtype = stores.get(comp)
                         coord = self.gcoord(tiling, comp, op.coord(comp))
                         coord_files[comp].setdefault(coord, set()).add(pool_of_rtype(rtype))
+                        coord_parts[comp].setdefault(coord, set()).add(pi)
         # a coordinate no STO named: the component's file where it has one
         for c in self.coords:
             kinds = rtypes.get(c, set())
@@ -300,21 +354,56 @@ class program_builder:
                 rt.pool("freg") if rgt.FP in kinds else None
             for coord in self.coords[c]:
                 coord_files[c].setdefault(coord, {fallback})
+                coord_parts[c].setdefault(coord, {0})
+        # register groups: coordinates used by the same parts in the same file
+        # share one ring (a split microtile's shared B, one part's own coords
+        # another); each group gets its own slots in the component's numbers
+        self.ring_groups: dict[str, list[_ring_group]] = {}
+        self.coord_ring: dict[tuple, _ring_group] = {}
+        for c in self.coords:
+            by_key: dict[tuple, _ring_group] = {}
+            glist: list[_ring_group] = []
+            for coord in self.coords[c]:
+                parts = tuple(sorted(coord_parts[c].get(coord, {0})))
+                files = frozenset(coord_files[c][coord])
+                key = (parts, frozenset(files))
+                group = by_key.get(key)
+                if group is None:
+                    group = _ring_group(comp=c, parts=parts, files=files)
+                    by_key[key] = group
+                    glist.append(group)
+                group.coords.append(coord)
+                self.coord_ring[(c, coord)] = group
+            self.ring_groups[c] = glist
         pools: dict = {}
         for c in self.coords:
-            for pool in {p for files in coord_files[c].values() for p in files if p is not None}:
-                pools.setdefault(pool, set()).add(c)
+            for files in coord_files[c].values():
+                for pool in files:
+                    if pool is not None:
+                        pools.setdefault(pool, set()).add(c)
         files = [(pool, members, rt.capacity(pool))
                  for pool, members in sorted(pools.items(), key=lambda kv: "vreg" not in kv[0])]
+        # component rings fitted per file; ring groups split them afterwards
+        file_rings: dict[tuple, int] = {}
         for tag, members, budget in files:
             if not members:
                 continue
+            for c in members:
+                if c in given:
+                    file_rings[(c, tag)] = int(given[c])
             on_file = {c for c in self.coords if c in members}
             def registers_on_file(comp: str) -> int:
                 """
                 How many of a component's tile coordinates use this register file
                 """
                 return sum(1 for files in coord_files[comp].values() if tag in files)
+            def units_on_file(comp: str) -> int:
+                """
+                How many ring groups of a component are in this file: one
+                per part for its own tiles, or one for coordinates shared
+                """
+                return max(1, sum(1 for g in self.ring_groups.get(comp, [])
+                                  if tag in g.files))
             # what each block of the composition holds at once: the accumulators
             # its STOs touch - a register per tile - and its inputs
             blocks = []
@@ -351,6 +440,7 @@ class program_builder:
                 need = sum(registers_on_file(c) for c in accumulators)
                 fixed = sum(int(given[c]) for c in inputs if c in given)
                 free = [c for c in inputs if c not in given]
+                least = sum(units_on_file(c) for c in free)
                 # a streamed tile is loaded before the accumulator it's combined with
                 # is consumed - into a register of its own, where vector instructions
                 # can't take it from memory (all but x86): one kept per streamed
@@ -365,12 +455,15 @@ class program_builder:
                         f"{held} vector registers and the data registers given {fixed}: "
                         f"{need + kept + fixed} of {budget} - fewer data registers "
                         f"(--COMP-data-regs) or a smaller microtile fit")
-                if left < len(free):
+                if left < least:
                     raise model_error(
                         f"{held} of {budget} vector registers{' beside ' + str(fixed) + ' given' if fixed else ''}"
                         f": {left} left for {', '.join(free)}, at least one each - a smaller microtile fits")
-                # an input's ceiling: the tiles it has and --COMP-max-data-regs
-                # (--COMP-max-preload limits loads moved ahead, not registers)
+                for c in given:
+                    if c in inputs and int(given[c]) < units_on_file(c):
+                        raise model_error(
+                            f"{c} is given {int(given[c])} data registers for {units_on_file(c)} parts' "
+                            f"ring groups - at least one each")
                 minimal = {c: self.minimal_ring(
                     c, {coord for coord, files in coord_files[c].items() if tag in files})
                     for c in free}
@@ -379,16 +472,16 @@ class program_builder:
                     cap = registers_on_file(c)
                     if c in self.max_data_regs:
                         cap = min(cap, int(self.max_data_regs[c]))
-                    caps[c] = max(1, cap)
+                    caps[c] = max(units_on_file(c), cap)
                 if sum(caps[c] for c in free) <= left:
                     return {c: caps[c] for c in free if caps[c] < registers_on_file(c)}
                 # first what keeps an input from loading a tile twice an iteration
                 # (its minimal ring), where the registers allow; then the rest up to
                 # the ceilings, the inputs with most tiles first
-                shares = {c: 1 for c in free}
-                left -= len(free)
+                shares = {c: units_on_file(c) for c in free}
+                left -= least
                 for c in sorted(free, key=lambda c: -registers_on_file(c)):
-                    more = min(minimal[c], caps[c]) - shares[c]
+                    more = min(max(minimal[c], units_on_file(c)), caps[c]) - shares[c]
                     if 0 < more <= left:
                         shares[c] += more
                         left -= more
@@ -413,16 +506,70 @@ class program_builder:
             for comps, _, _ in blocks:
                 for c, n in share(comps).items():
                     shares[c] = min(shares.get(c, n), n)
-            given.update(shares)
-        return given
+            for c, n in shares.items():
+                file_rings[(c, tag)] = n
+        # split each component's fitted ring among its register groups in the
+        # file (one group per part for a component's own tiles, one for shared
+        # coordinates); unfitted groups keep a register per coordinate
+        file_tags = [tag for tag, _, _ in files]
+        for c, glist in self.ring_groups.items():
+            fitted = {f for g in glist for f in g.files}
+            tags = [tag for tag in file_tags if tag in fitted]
+            for tag in tags:
+                units = [g for g in glist if tag in g.files]
+                if not units:
+                    continue
+                total = file_rings.get((c, tag), sum(len(g.coords) for g in units))
+                total = max(total, len(units))
+                if 1 == len(units):
+                    units[0].ring = total
+                    continue
+                minimal = {g: self.minimal_ring(c, set(g.coords)) for g in units}
+                caps = {g: max(1, len(g.coords)) for g in units}
+                shares = {g: 1 for g in units}
+                left = total - len(units)
+                for g in sorted(units, key=lambda g: -len(g.coords)):
+                    more = min(minimal[g], caps[g]) - shares[g]
+                    if 0 < more <= left:
+                        shares[g] += more
+                        left -= more
+                while left > 0:
+                    grow = [g for g in units if shares[g] < caps[g]]
+                    if not grow:
+                        break
+                    for g in sorted(grow, key=lambda g: -len(g.coords)):
+                        if left <= 0:
+                            break
+                        shares[g] += 1
+                        left -= 1
+                for g in units:
+                    g.ring = shares[g]
+            # groups in files not fitted (tiles/general): one per coordinate
+            for g in glist:
+                if not g.ring:
+                    g.ring = len(g.coords)
+        # pack groups into the component's virtual register numbers
+        for c, glist in self.ring_groups.items():
+            base = 0
+            for g in glist:
+                if not g.ring:
+                    g.ring = len(g.coords)
+                g.base = base
+                base += g.ring
+        return {(c, i): g.ring for c, glist in self.ring_groups.items() for i, g in enumerate(glist)}
 
-    def loop_ops(self) -> list[tuple]:
+    def loop_ops(self, part: int | None = None) -> list[tuple]:
         """
         The operations of the first loop block, in order, with their tilings
+
+        :param part: index of the split part to take, or None for every part
+        :return: (tiling, operation) pairs
         """
         for block in self.comp.all_blocks():
             if block.loop_index is not None:
-                return [(stos[n], op) for n in block.stos for _, stos in self.parts if n in stos
+                return [(stos[n], op) for n in block.stos
+                        for pi, (_, stos) in enumerate(self.parts)
+                        if (part is None or pi == part) and n in stos
                         for op in stos[n].ops]
         return []
 
@@ -452,12 +599,20 @@ class program_builder:
             live = {h for h in live if last[h] > i}
         return most
 
-    def tiles_per_step(self, comp: str) -> int:
+    def tiles_per_step(self, comp: str, part: int | None = None,
+                       coords: set | None = None) -> int:
         """
         An input's tiles in an iteration of the loop
+
+        :param comp: component whose tiles are counted
+        :param part: index of the split part to count, or None for every part
+        :param coords: tile coordinates to count, or None for all of them
+        :return: the number of distinct tiles (at least 1)
         """
-        return max(1, len({self.gcoord(tiling, comp, op.coord(comp)) for tiling, op in self.loop_ops()
-                           if comp in op.tile_strs}))
+        return max(1, len({self.gcoord(tiling, comp, op.coord(comp))
+                           for tiling, op in self.loop_ops(part)
+                           if comp in op.tile_strs and (coords is None
+                                                       or self.gcoord(tiling, comp, op.coord(comp)) in coords)}))
 
     def reg_of(self, comp: str, rtype, coord: tuple) -> vreg:
         """
@@ -468,15 +623,28 @@ class program_builder:
         longest ago, so a reload lands far from its last reads - else to the
         one holding data needed furthest ahead. That loads as rarely as the
         registers allow.
+
+        :param comp: component the tile belongs to
+        :param rtype: register type of the tile
+        :param coord: the tile's coordinate
+        :return: the virtual register holding or taking the tile
         """
         for reg, held in self.holder.items():
             if reg.owner == comp and reg.rtype == rtype and held == (comp, coord):
                 return self._touch(reg)
-        ring = self.data_regs.get(comp, len(self.coords[comp]))
-        if ring >= len(self.coords[comp]):
-            return self._touch(vreg(comp, rtype, self.coords[comp].index(coord)))
+        group = self.coord_ring.get((comp, coord))
+        if group is None:
+            coords = self.coords[comp]
+            ring = len(coords)
+            base = 0
+        else:
+            coords = group.coords
+            ring = group.ring or len(coords)
+            base = group.base
+        if ring >= len(coords):
+            return self._touch(vreg(comp, rtype, base + coords.index(coord)))
 
-        regs = [vreg(comp, rtype, i) for i in range(ring)]
+        regs = [vreg(comp, rtype, base + i) for i in range(ring)]
         free = [r for r in regs if r not in self.holder]
         if free:
             return self._touch(free[0])
@@ -1066,7 +1234,7 @@ class program_builder:
                                 self.move_data(sto, tiling, math, coord, reg,
                                                strat.resolved_steps, "load",
                                                strat.rsln.unique_tag, lane=by_lane[0]),
-                                access, coord))
+                                access, coord, part=self.part_index))
                             self.lane_holder[(reg, by_lane[0])] = (math, coord)
                         self.holder[reg] = (math, coord)
                     elif slices and is_read and strat is not None and \
@@ -1074,7 +1242,8 @@ class program_builder:
                         # the slice moved from the tile into the operation's
                         # vector (slice_vec)
                         loads.append(access_group(math, reg, [self.slice_move(
-                            strat, math, coord, reg, rtype, slices, inward=True)], False, coord))
+                            strat, math, coord, reg, rtype, slices, inward=True)], False, coord,
+                            part=self.part_index))
                     elif is_read and strat is not None and strat.rsln.steps:
                         if self.holder.get(reg) != (math, coord):
                             access = read_access.STREAM == self.flow[(sto, math)].read
@@ -1083,7 +1252,7 @@ class program_builder:
                                 self.move_data(sto, tiling, math, coord, reg,
                                                strat.resolved_steps, "load",
                                                strat.rsln.unique_tag),
-                                access, coord))
+                                access, coord, part=self.part_index))
                             self.holder[reg] = (math, coord)
                     elif is_read and self.holder.get(reg) != (math, coord):
                         raise model_error(
@@ -1185,7 +1354,7 @@ class program_builder:
             items.append(access_group(comp, reg,
                                       self.move_data(sto, tiling, comp, coord, reg, steps,
                                                      "store", cand.rsln.unique_tag, memory),
-                                      False))
+                                      False, part=self.part_index))
         return items
 
     def emit_sto(self, sto: str, ops, tiling=None, impl=None) -> list:
@@ -1263,9 +1432,13 @@ class program_builder:
         items = []
         for sto, ops, tiling, impl, *which in parts:
             if which:
+                self.part_index = which[0]
                 self.part, self.stos = self.parts[which[0]]
                 self._phase_counts = {}
+            else:
+                self.part_index = 0
             items += self.emit_sto(sto, ops, tiling, impl)
+        self.part_index = 0
         self.part, self.stos = self.parts[0]
         return items
 
@@ -1313,8 +1486,9 @@ class program_builder:
                             ops.append(lsc_zero(reg.owner, reg.index, tiling.registers[acc],
                                                 rtypes=[reg.rtype]))
                             self.holder[reg] = (acc, coord)
-        if any(self.data_regs.get(a, len(self.coords[a])) < len(self.coords[a])
-               for sto in block.stos for a in self.comp.accumulators(sto)):
+        if any(g.ring < len(g.coords)
+               for a in (acc for sto in block.stos for acc in self.comp.accumulators(sto))
+               for g in self.ring_groups.get(a, [])):
             raise model_error("an accumulator needs a register for every tile it "
                               "accumulates: it has fewer data registers than tiles")
         return ops
@@ -1346,22 +1520,29 @@ class program_builder:
             out.body = _flatten(items)
         else:
             # Preloads as ukrgen v1 placed them, correct by construction: per
-            # component its first n streamed loads - the first iteration's -
-            # move into the prologue; the body keeps every other load where
-            # it is and ends with the next iteration's first n loads, a
-            # pointer only advancing (the schedulers move them up to their
-            # registers' last reads); the last iteration is the body
+            # part and component its first n streamed loads - the first
+            # iteration's - move into the prologue; the body keeps every other
+            # load where it is and ends with the next iteration's first n
+            # loads, a pointer only advancing (the schedulers move them up to
+            # their registers' last reads); the last iteration is the body
             # without them. The first n loads must go to distinct registers
             # (two ahead into one would overwrite each other): n stops
             # before a register's second occupancy, counts a register's
             # lanes whole, and is at most --COMP-max-preload loads (a step
-            # of k's without it), as far as that allows.
-            streams: dict[str, list[int]] = {}
+            # of k's without it; per part), as far as that allows. A data
+            # origin another part already preloaded is not loaded again.
+            streams: dict[tuple[int, str], list[int]] = {}
             for pos, item in enumerate(items):
                 if isinstance(item, access_group) and item.streamed:
-                    streams.setdefault(item.component, []).append(pos)
-            shift: dict[str, int] = {}
-            for comp, stream in streams.items():
+                    streams.setdefault((item.part, item.component), []).append(pos)
+            def origin(pos):
+                item = items[pos]
+                return (item.component, item.coord, item.reg.rtype)
+            preloaded: set = set()
+            shift: dict[tuple[int, str], int] = {}
+            selected: dict[tuple[int, str], list[int]] = {}
+            steps = max(1, int(self.ctx.dims.get(block.loop_index, 1) or 1))
+            for (part, comp), stream in streams.items():
                 # occupancies: a register's loads with no read of it between
                 # them fill one value (its lanes); a load after the register
                 # was read is its next occupancy
@@ -1369,8 +1550,9 @@ class program_builder:
                     # a register's lanes are elements of it (B0.el1): the
                     # register itself
                     return str(r).split(".el")[0]
+                cand = [pos for pos in stream if origin(pos) not in preloaded]
                 bounds, seen, prev, prev_pos, lanes_in = [], set(), None, None, set()
-                for q, pos in enumerate(stream):
+                for q, pos in enumerate(cand):
                     reg = whole(items[pos].reg)
                     # a load into one lane (ld1 {v.d}[1]) - not a dup from a
                     # lane, which writes the whole register
@@ -1396,22 +1578,33 @@ class program_builder:
                     lanes_in.add(full)
                     prev, prev_pos = reg, pos
                 else:
-                    q = len(stream)
+                    q = len(cand)
                 limit = q if bounds else 0
                 # --COMP-max-preload registers' loads at most; without it a step
                 # of k's (tiles_per_step counts the unrolled iteration's)
-                steps = max(1, int(self.ctx.dims.get(block.loop_index, 1) or 1))
-                per_step = max(1, -(-self.tiles_per_step(comp) // steps))
-                want = int(self.max_preload[comp]) if comp in self.max_preload else per_step
-                # whole occupancies - a register's lanes one - --COMP-max-preload
-                # of them at most (0: none ahead), as many as are distinct
+                coords = set()
+                for group in self.ring_groups.get(comp, []):
+                    if part in group.parts:
+                        coords.update(group.coords)
+                per_step = max(1, -(-self.tiles_per_step(comp, part, coords) // steps))
+                want = self.max_preload_for(comp, part)
+                if want is None:
+                    want = per_step
                 ends = [b for b in bounds[1:]] + [limit]
                 taken = min(want, len(ends)) if bounds else 0
-                shift[comp] = ends[taken - 1] if taken > 0 else 0
-            out.preload_shift = dict(shift)
-            ahead_pos = {pos for comp, stream in streams.items() for pos in stream[:shift[comp]]}
-            for comp, stream in streams.items():
-                for pos in stream[:shift[comp]]:
+                n = ends[taken - 1] if taken > 0 else 0
+                chosen = cand[:n]
+                selected[(part, comp)] = chosen
+                shift[(part, comp)] = len(chosen)
+                preloaded.update(origin(pos) for pos in chosen)
+            by_comp: dict[str, int] = {}
+            for (part, comp), n in shift.items():
+                by_comp[comp] = by_comp.get(comp, 0) + n
+            out.preload_shift = by_comp
+            out.preload_shifts = dict(shift)
+            ahead_pos = {pos for chosen in selected.values() for pos in chosen}
+            for chosen in selected.values():
+                for pos in chosen:
                     out.prologue += items[pos].ops
             for pos, item in enumerate(items):
                 if pos in ahead_pos:
@@ -1420,8 +1613,8 @@ class program_builder:
                 out.body += ops
                 # its own copies: the schedulers rename registers in place
                 out.epilogue += [_clone(o) for o in ops]
-            for comp, stream in streams.items():
-                for pos in stream[:shift[comp]]:
+            for chosen in selected.values():
+                for pos in chosen:
                     out.body += [self.shifted(op, k, iteration) for op in items[pos].ops]
 
         # The tail runs the main implementation one operation at a time along

@@ -23,6 +23,7 @@ from asmgen.asmblocks.op import register_type as rgt
 from asmgen.registers import asm_data_type as adt, reg_tracker
 
 from . import classes, dtypes, liveness
+from . import allocator_decisions
 from .decision import decision
 from .operations import lsc_loop, lsc_operation
 from .ir import ir_block, ir_program
@@ -467,6 +468,39 @@ def offsets(program : ir_program) -> set[decision]:
     ranked = sorted(program.offset_candidates.items(), key=lambda entry: entry[1])
     budget = max(0, program.offset_registers or 0)
     return {d for d, _ in ranked[:budget]} | {d.alternative for d, _ in ranked[budget:]}
+
+
+def values(program : ir_program, resources_ : resources) -> set[decision]:
+    """
+    Which values the steps read stay in a setup register and which are
+    recomputed where they are read: kept while the general registers hold the
+    names the analysis counts, the cheapest products (fewest reads) inline for
+    the names over the pool. Inline costs one instruction per read beyond the
+    first (compute), kept costs a register across the value's range
+    :param program: the IR, its value questions and the operations that read
+    :param resources_: the machine
+    :return: the branches taken, one of each value question
+    """
+    from .allocator_decisions import questions
+    from .operations import lsc_value_op
+    kinds, reads = {}, {}
+    for run in allocator_decisions.sections(program):
+        for op in run:
+            if isinstance(op, lsc_value_op) and "value" == op.kind and op.decision is not None:
+                kinds[op.write_names[0]] = op.params["value"][0]
+            for p in op.reads or []:
+                if p < len(op.indices):
+                    reads[op.indices[p].component] = reads.get(op.indices[p].component, 0) + 1
+    over = 0
+    for demand in analyse(program, resources_).demands:
+        if "greg" == demand.tag:
+            over = max(over, demand.names - demand.pool)
+    # the cheapest to move inline: the fewest reads, then by name (stable)
+    candidates = sorted((reads.get(subject[0], 0), subject)
+                        for family, subject in questions(program) if "value" == family)
+    inline = {subject for _, subject in candidates[:max(0, over)]}
+    return {decision("value", subject, "inline" if subject in inline else "kept")
+            for family, subject in questions(program) if "value" == family}
 
 
 def budget(program : ir_program, resources_ : resources) -> int:

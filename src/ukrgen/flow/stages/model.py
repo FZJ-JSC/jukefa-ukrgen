@@ -14,6 +14,53 @@ from ...models.lsc.addressing import addr_pattern, arg_value, kernel_values
 from ...models.lsc.builder import program_builder, addressing_plan, model_error
 
 
+def per_part(value, parts: int, where: str) -> list[int | None]:
+    """
+    A per-component limit as one value per part: a scalar or a one-element
+    list for all parts, a list of the parts' values, or a mapping indexed by
+    part with an optional 'default'/'all'
+
+    :param value: the parameter's value
+    :param parts: number of parts of the split microtile
+    :param where: parameter name for errors
+    :return: one value per part, None where the part uses its default
+    """
+    def number(item):
+        if item is None:
+            return None
+        try:
+            n = int(item)
+        except (TypeError, ValueError):
+            raise ValueError(f"{where}: {item!r} isn't a whole number") from None
+        if n < 0:
+            raise ValueError(f"{where}: {n} - 0 or more")
+        return n
+    if isinstance(value, dict):
+        out: list[int | None] = [None] * parts
+        default = value.get("default", value.get("all"))
+        for key, item in value.items():
+            if key in ("default", "all"):
+                continue
+            try:
+                index = int(key)
+            except (TypeError, ValueError):
+                raise ValueError(f"{where}: part index {key!r} isn't a number") from None
+            if not 0 <= index < parts:
+                raise ValueError(f"{where}: no part {index} (parts 0..{parts - 1})")
+            out[index] = number(item)
+        fallback = number(default)
+        return [fallback if item is None else item for item in out]
+    if isinstance(value, (list, tuple)):
+        items = list(value)
+        if 1 == len(items):
+            items *= parts
+        if len(items) != parts:
+            raise ValueError(f"{where} takes {parts} values - one per part, or one for all - "
+                             f"not {len(items)}")
+        return [number(item) for item in items]
+    return [number(value)] * parts
+
+
 class model_stage(stage):
     """
     Builds the LSC IR of every part.
@@ -105,11 +152,13 @@ class model_stage(stage):
                                 f"a tile twice an iteration - comes first where the registers "
                                 f"allow")
             self.params[f"{comp}-max-preload"] = stage_param(
-                    value=None, required=False,
+                    value=None, required=False, multi=True,
                     description=f"At most this many of {comp}'s loads moved ahead - into the "
                                 f"prologue and the end of the loop's body (the last iteration "
                                 f"without them) - as far as its registers allow; without it a "
-                                f"step of the loop's (a k of gemm's). Registers: --{comp}-data-regs")
+                                f"step of the loop's (a k of gemm's). One value per part of a "
+                                f"split microtile, or one for all; a mapping {{0: N, ...}} with "
+                                f"default/all too. Registers: --{comp}-data-regs")
         for comp in self.memory:
             self.params[f"{comp}-subtiling"] = stage_param(
                     value=None, required=False,
@@ -183,6 +232,13 @@ class model_stage(stage):
             for comp in self.data_components:
                 value = self.params[f"{comp}-{kind}"].value
                 if value is None:
+                    continue
+                if kind == "max-preload":
+                    parts = len(self.context.to_parts) or 1
+                    try:
+                        limits[kind][comp] = per_part(value, parts, f"--{comp}-max-preload")
+                    except ValueError as err:
+                        raise stage_error(str(err)) from err
                     continue
                 if not str(value).isdigit():
                     raise stage_error(f"--{comp}-{kind} must be a whole number, got {value}")

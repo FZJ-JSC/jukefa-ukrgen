@@ -14,7 +14,7 @@ from collections.abc import Iterable
 
 from .decision import decision as branch
 from .ir import SECTIONS, ir_block, ir_program
-from .operations import lsc_loop, lsc_operation
+from .operations import lsc_loop, lsc_operation, lsc_value_op
 
 
 def blocks(program : ir_program) -> list[ir_block]:
@@ -150,17 +150,3 @@ def pruned(ops : list[lsc_operation], taken : frozenset[branch]) -> tuple[list[l
             continue
         out.append(op)
     return out, dropped
-
-
-
-def values(program : ir_program) -> set[branch]:
-    """
-    Every value's answer to kept-or-inline: kept for now - the setup's
-    register holds it, as before the question existed; the policy that prices
-    the inline recomputation (instructions per read against a held register)
-    is the allocation's to add
-    :param program: the IR, its value questions among the decisions
-    :return: the branches taken, one of each value question
-    """
-    return {branch("value", subject, "kept")
-            for family, subject in questions(program) if "value" == family}

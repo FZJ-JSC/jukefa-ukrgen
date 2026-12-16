@@ -13,7 +13,7 @@ from ukrgen.flow.stages.layout import layout_stage
 from ukrgen.flow.stages.solve import solve_stage
 from ukrgen.flow.stages.dimension import dimension_stage
 from ukrgen.flow.stages.sto import sto_stage
-from ukrgen.flow.stages.model import model_stage
+from ukrgen.flow.stages.model import model_stage, per_part
 from ukrgen.flow.stages.stage import stage_error
 from ukrgen.models.lsc.builder import program_builder, addressing_plan, model_error
 from ukrgen.models.lsc.addressing import addr_pattern
@@ -356,6 +356,24 @@ class test_register_rings(unittest.TestCase):
         self.assertEqual([0, 1, 2, 3, 0, 1, 2, 3][:n], [data(op)[1] for op in loads(mm.prologue, "A")])
         self.assertEqual([0, 1, 2, 3, 0, 1, 2, 3][n:], [data(op)[1] for op in loads(mm.epilogue, "A")])
         self.assertEqual([0, 0, 1, 1, 2, 2, 3, 3], sorted(data(op)[1] for op in loads(mm.body, "A")))
+
+
+class test_per_part(unittest.TestCase):
+    def test_forms(self):
+        self.assertEqual([4, 4], per_part(4, 2, "A-max-preload"))
+        self.assertEqual([4, 4], per_part("4", 2, "A-max-preload"))
+        self.assertEqual([4, 4], per_part(["4"], 2, "A-max-preload"))
+        self.assertEqual([4, 2], per_part([4, 2], 2, "A-max-preload"))
+        self.assertEqual([4, 2], per_part({0: 4, 1: 2}, 2, "A-max-preload"))
+        self.assertEqual([4, 2], per_part({"default": 4, "1": 2}, 2, "A-max-preload"))
+        self.assertEqual([None, 2], per_part({1: 2}, 2, "A-max-preload"))
+        for value, message in (([4, 2, 1], "takes 2 values"),
+                               ({2: 1}, "no part 2"),
+                               ({"foo": 1}, "isn't a number"),
+                               ([4, -1], "0 or more"),
+                               (["x", 1], "isn't a whole number")):
+            with self.assertRaisesRegex(ValueError, message):
+                per_part(value, 2, "A-max-preload")
 
 
 class test_branches(unittest.TestCase):

@@ -106,6 +106,9 @@ class test_split(unittest.TestCase):
         built, skipped = build_split_gemm(cfg.isa, cfg.name, fam)
         k = next(k for k in built if k.symbol.endswith("_sf_4vx2v_4vx2"))
         body = [l.strip() for l in k.program.blocks[0].sections["body"] if l.strip()]
+        prologue = [l.strip() for l in k.program.blocks[0].sections["prologue"] if l.strip()]
+        # one k step's broadcasts (2) preloaded per part; the FMA part's A loads gone
+        self.assertEqual(2, sum(l.startswith("ld1rd") for l in prologue))
         # 16 A loads + 8 B vectors, and 8 broadcasts for the 4 k steps' 2 each
         self.assertEqual(24, sum(l.startswith("ld1d") for l in body))
         self.assertEqual(8, sum(l.startswith("ld1rd") for l in body))
