@@ -98,9 +98,12 @@ def main():
           f"{len(made['files'])} files under {args.out_dir}")
     # why, once per reason: a family's sizes failing alike show as one line
     reasons = {}
-    for fam, dt, (m, n), why in made["skipped"]:
-        logging.getLogger("BLISGEN").info(f"skipped {fam} {dt} {m}x{n}: {why}")
-        reasons.setdefault((dt, fam, str(why)), []).append(f"{m}x{n}")
+    for fam, dt, size, why in made["skipped"]:
+        # a gemm or packm size is (m, n) or (case, m); a split family's is its
+        # parts and the other dimension (combo + (o,)) - as many as it has
+        label = "x".join(str(v) for v in size) if isinstance(size, (tuple, list)) else str(size)
+        logging.getLogger("BLISGEN").info(f"skipped {fam} {dt} {label}: {why}")
+        reasons.setdefault((dt, fam, str(why)), []).append(label)
     for (dt, fam, why), sizes in sorted(reasons.items()):
         print(f"  skipped {dt} {fam} {', '.join(sizes)}: {why[:240]}")
     # built, but at a smaller unroll than the family asks (a ceiling, halved

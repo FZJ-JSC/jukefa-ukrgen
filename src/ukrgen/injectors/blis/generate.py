@@ -127,7 +127,8 @@ def generate(cfg: configuration, out_dir: str, stack_size: int | None = None,
     size = stack_buf_size(cfg.isa, gen, kernels, stack_size or cfg.stack_buf_size)
     write(f"config/{cfg.name}/bli_family_{cfg.name}.h", family_header(cfg.name, size))
     report = [f"{len(kernels)} kernels, {len(skipped)} sizes skipped, stack temporary {size} bytes"]
-    report += [f"skipped {fam} {dt} {'x'.join(str(v) for v in size)}: {why}"
+    report += [f"skipped {fam} {dt} "
+               f"{'x'.join(str(v) for v in size) if isinstance(size, (tuple, list)) else size}: {why}"
                for fam, dt, size, why in skipped]
     if reduced:
         report.append(f"{len(reduced)} kernel{'s' if len(reduced) > 1 else ''} at a smaller unroll than asked")
