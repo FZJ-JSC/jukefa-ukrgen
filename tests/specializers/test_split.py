@@ -94,6 +94,24 @@ class test_split(unittest.TestCase):
         self.assertEqual(2 * 2, bcast)
         self.runs(ctx, [], ["tile 8 x 18", "tile 16 x 34"])
 
+    def test_split_n_default_shares_a(self):
+        # 4vx2v + 4x2v: the FMA part reuses the outer-product part's A vectors
+        # for each k step; it loads only its two broadcasts, not A again
+        from ukrgen.injectors.blis.families import configuration, build_split_gemm
+        path = os.path.join(os.path.dirname(HERE), "..", "ukrconfig", "smesve",
+                            "fopa_fma_split_n", "dgemm.yaml")
+        cfg = configuration.from_files({("gemm", "FP64"): path})
+        fam = cfg.families[0]
+        fam.sizes = {"m": [4]}
+        built, skipped = build_split_gemm(cfg.isa, cfg.name, fam)
+        k = next(k for k in built if k.symbol.endswith("_sf_4vx2v_4vx2"))
+        body = [l.strip() for l in k.program.blocks[0].sections["body"] if l.strip()]
+        # 16 A loads + 8 B vectors, and 8 broadcasts for the 4 k steps' 2 each
+        self.assertEqual(24, sum(l.startswith("ld1d") for l in body))
+        self.assertEqual(8, sum(l.startswith("ld1rd") for l in body))
+        self.assertEqual(32, sum(l.startswith("fmopa") for l in body))
+        self.assertEqual(32, sum(l.startswith("fmla") for l in body))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,7 +30,7 @@ from ...support.data_move import (
     orig_ref,
     filter_by_step_requirements,
 )
-from ...support.dm_solver import repeat_fits, resolved_operation_chain
+from ...support.dm_solver import repeat_fits, resolved_operation_chain, store_choice
 from ...support.sig_group import group_sigs, sig_group
 from .addressing import offpoly, offset_db, layout_strides, addr_pattern
 from ...components.tile import scalar_tile
@@ -254,25 +254,55 @@ class program_builder:
                       if rtype is not None:
                           rtypes.setdefault(math, set()).add(rtype)
         rt = self.gen.get_reg_tracker()
-        def pool_of(comp):
+        def pool_of_rtype(rtype):
             """
-            The register file a component's registers are in, as the tracker
-            pools them: its vector registers', or its FP registers' - one file
-            where FP registers are vector registers (SVE, NEON, x86), their
-            own where they're not (RVV's vfmacc.vf takes its scalar from it)
+            The register file a register type's registers are in, as the
+            tracker pools them: vector registers', or FP registers' - one file
+            where FP registers are vector registers (SVE, NEON, x86), their own
+            where they're not (RVV's vfmacc.vf takes its scalar from it).
+            Tiles have their own file, and general and mask registers are not
+            fitted here: None
             """
-            kinds = rtypes.get(comp, set())
-            if rgt.VEC in kinds:
+            if rgt.VEC == rtype:
                 return rt.pool("vreg")
-            if rgt.FP in kinds:
+            if rgt.FP == rtype:
                 return rt.pool("freg")
             return None
         # each register file fitted on its own - the vectors' first - its
-        # budget its registers, reserved ones included
+        # budget its registers, reserved ones included. A component's tiles can
+        # be in different files: a split microtile's AB are ZA tiles in its
+        # outer-product part and vectors in its FMA part. Which file a tile's
+        # coordinate is in comes from the part and STO using it
+        from ...flow.stages.solve import produced_rtype, consumed_rtype
+        coord_files: dict[str, dict[tuple, set]] = {c: {} for c in self.coords}
+        for part, stos in self.parts:
+            for sto, tiling in stos.items():
+                impl = part[sto].impl if sto in part else None
+                stores = {s.component: s.rtype for s in impl.stores} \
+                    if isinstance(impl, store_choice) else {}
+                for op in tiling.ops:
+                    for comp in op.tile_strs:
+                        if comp not in coord_files:
+                            continue
+                        kinds = rtypes.get(comp, set())
+                        if 1 == len(kinds):
+                            rtype = next(iter(kinds))
+                        elif isinstance(impl, resolved_operation_chain):
+                            rtype = produced_rtype(impl, comp) or consumed_rtype(impl, comp)
+                        else:
+                            rtype = stores.get(comp)
+                        coord = self.gcoord(tiling, comp, op.coord(comp))
+                        coord_files[comp].setdefault(coord, set()).add(pool_of_rtype(rtype))
+        # a coordinate no STO named: the component's file where it has one
+        for c in self.coords:
+            kinds = rtypes.get(c, set())
+            fallback = rt.pool("vreg") if rgt.VEC in kinds else \
+                rt.pool("freg") if rgt.FP in kinds else None
+            for coord in self.coords[c]:
+                coord_files[c].setdefault(coord, {fallback})
         pools: dict = {}
         for c in self.coords:
-            pool = pool_of(c)
-            if pool is not None:
+            for pool in {p for files in coord_files[c].values() for p in files if p is not None}:
                 pools.setdefault(pool, set()).add(c)
         files = [(pool, members, rt.capacity(pool))
                  for pool, members in sorted(pools.items(), key=lambda kv: "vreg" not in kv[0])]
@@ -280,6 +310,11 @@ class program_builder:
             if not members:
                 continue
             on_file = {c for c in self.coords if c in members}
+            def registers_on_file(comp: str) -> int:
+                """
+                How many of a component's tile coordinates use this register file
+                """
+                return sum(1 for files in coord_files[comp].values() if tag in files)
             # what each block of the composition holds at once: the accumulators
             # its STOs touch - a register per tile - and its inputs
             blocks = []
@@ -313,7 +348,7 @@ class program_builder:
                 accumulators = sorted(c for c in comps if c in accumulated)
                 streamed = sorted(c for c in comps if c in written and c not in accumulated)
                 inputs = sorted(c for c in comps if c not in written)
-                need = sum(len(self.coords[c]) for c in accumulators)
+                need = sum(registers_on_file(c) for c in accumulators)
                 fixed = sum(int(given[c]) for c in inputs if c in given)
                 free = [c for c in inputs if c not in given]
                 # a streamed tile is loaded before the accumulator it's combined with
@@ -336,21 +371,23 @@ class program_builder:
                         f": {left} left for {', '.join(free)}, at least one each - a smaller microtile fits")
                 # an input's ceiling: the tiles it has and --COMP-max-data-regs
                 # (--COMP-max-preload limits loads moved ahead, not registers)
-                minimal = {c: self.minimal_ring(c) for c in free}
+                minimal = {c: self.minimal_ring(
+                    c, {coord for coord, files in coord_files[c].items() if tag in files})
+                    for c in free}
                 caps = {}
                 for c in free:
-                    cap = len(self.coords[c])
+                    cap = registers_on_file(c)
                     if c in self.max_data_regs:
                         cap = min(cap, int(self.max_data_regs[c]))
                     caps[c] = max(1, cap)
                 if sum(caps[c] for c in free) <= left:
-                    return {c: caps[c] for c in free if caps[c] < len(self.coords[c])}
+                    return {c: caps[c] for c in free if caps[c] < registers_on_file(c)}
                 # first what keeps an input from loading a tile twice an iteration
                 # (its minimal ring), where the registers allow; then the rest up to
                 # the ceilings, the inputs with most tiles first
                 shares = {c: 1 for c in free}
                 left -= len(free)
-                for c in sorted(free, key=lambda c: -len(self.coords[c])):
+                for c in sorted(free, key=lambda c: -registers_on_file(c)):
                     more = min(minimal[c], caps[c]) - shares[c]
                     if 0 < more <= left:
                         shares[c] += more
@@ -359,7 +396,7 @@ class program_builder:
                     grow = [c for c in free if shares[c] < caps[c]]
                     if not grow:
                         break
-                    for c in sorted(grow, key=lambda c: -len(self.coords[c])):
+                    for c in sorted(grow, key=lambda c: -registers_on_file(c)):
                         if left <= 0:
                             break
                         shares[c] += 1
@@ -369,7 +406,7 @@ class program_builder:
                 # shifting through the registers - unless --COMP-max-data-regs says
                 for c in list(shares):
                     unit = minimal.get(c, 1)
-                    if 1 < unit <= shares[c] < len(self.coords[c]) and c not in self.max_data_regs:
+                    if 1 < unit <= shares[c] < registers_on_file(c) and c not in self.max_data_regs:
                         shares[c] = shares[c] // unit * unit
                 return shares
             shares = {}
@@ -389,13 +426,22 @@ class program_builder:
                         for op in stos[n].ops]
         return []
 
-    def minimal_ring(self, comp: str) -> int:
+    def minimal_ring(self, comp: str, coords: set | None = None) -> int:
         """
         The registers an input needs not to load a tile twice in an iteration
         of the loop: the most of its tiles needed again later at once
+
+        :param comp: component whose tiles are counted
+        :param coords: tile coordinates to count, or None for all of them
+        :return: the minimal ring's register count, 1 if the loop uses none
         """
-        uses = [self.gcoord(tiling, comp, op.coord(comp)) for tiling, op in self.loop_ops()
-                if comp in op.tile_strs]
+        uses = []
+        for tiling, op in self.loop_ops():
+            if comp not in op.tile_strs:
+                continue
+            coord = self.gcoord(tiling, comp, op.coord(comp))
+            if coords is None or coord in coords:
+                uses.append(coord)
         if not uses:
             return 1
         last = {g: i for i, g in enumerate(uses)}

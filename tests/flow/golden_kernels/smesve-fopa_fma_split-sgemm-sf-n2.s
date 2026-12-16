@@ -2877,90 +2877,90 @@ ld1rw {z26.s}, p0/z, [x11]
 ld1rw {z27.s}, p0/z, [x11, #4]
 ld1rw {z28.s}, p0/z, [x11, #8]
 ld1rw {z29.s}, p0/z, [x11, #12]
+add x11,x11,#16
+incb x11, ALL, MUL #2
+ld1rw {z30.s}, p0/z, [x11]
+ld1rw {z31.s}, p0/z, [x11, #4]
+ld1rw {z8.s}, p0/z, [x11, #8]
+ld1rw {z9.s}, p0/z, [x11, #12]
 fmopa za0.s,p0/m,p0/m,z20.s,z18.s
 fmopa za1.s,p0/m,p0/m,z20.s,z19.s
 fmopa za2.s,p0/m,p0/m,z21.s,z18.s
 fmopa za3.s,p0/m,p0/m,z21.s,z19.s
-ld1w {z30.s}, p0/z, [x2]
-ld1w {z31.s}, p0/z, [x2, #1, MUL VL]
+ld1w {z10.s}, p0/z, [x2]
+ld1w {z11.s}, p0/z, [x2, #1, MUL VL]
 add x11,x11,#16
-fmopa za0.s,p0/m,p0/m,z16.s,z30.s
-fmopa za1.s,p0/m,p0/m,z16.s,z31.s
-fmopa za2.s,p0/m,p0/m,z17.s,z30.s
-fmopa za3.s,p0/m,p0/m,z17.s,z31.s
+fmopa za0.s,p0/m,p0/m,z16.s,z10.s
+fmopa za1.s,p0/m,p0/m,z16.s,z11.s
+fmopa za2.s,p0/m,p0/m,z17.s,z10.s
+fmopa za3.s,p0/m,p0/m,z17.s,z11.s
 incb x11, ALL, MUL #2
-ld1w {z8.s}, p0/z, [x2, #2, MUL VL]
-ld1w {z9.s}, p0/z, [x2, #3, MUL VL]
+ld1w {z12.s}, p0/z, [x2, #2, MUL VL]
+ld1w {z13.s}, p0/z, [x2, #3, MUL VL]
 ld1rw {z20.s}, p0/z, [x11]
 ld1rw {z21.s}, p0/z, [x11, #4]
 ld1rw {z16.s}, p0/z, [x11, #8]
 ld1rw {z17.s}, p0/z, [x11, #12]
-fmopa za0.s,p0/m,p0/m,z22.s,z8.s
-fmopa za1.s,p0/m,p0/m,z22.s,z9.s
-fmopa za2.s,p0/m,p0/m,z23.s,z8.s
-fmopa za3.s,p0/m,p0/m,z23.s,z9.s
-ld1w {z10.s}, p0/z, [x2, #4, MUL VL]
-ld1w {z11.s}, p0/z, [x2, #5, MUL VL]
+fmopa za0.s,p0/m,p0/m,z22.s,z12.s
+fmopa za1.s,p0/m,p0/m,z22.s,z13.s
+fmopa za2.s,p0/m,p0/m,z23.s,z12.s
+fmopa za3.s,p0/m,p0/m,z23.s,z13.s
+ld1w {z14.s}, p0/z, [x2, #4, MUL VL]
+ld1w {z15.s}, p0/z, [x2, #5, MUL VL]
 add x11,x11,#16
-fmopa za0.s,p0/m,p0/m,z24.s,z10.s
-fmopa za1.s,p0/m,p0/m,z24.s,z11.s
-fmopa za2.s,p0/m,p0/m,z25.s,z10.s
-fmopa za3.s,p0/m,p0/m,z25.s,z11.s
-incb x11, ALL, MUL #2
-ld1rw {z22.s}, p0/z, [x11]
-ld1rw {z23.s}, p0/z, [x11, #4]
-ld1rw {z24.s}, p0/z, [x11, #8]
-ld1rw {z25.s}, p0/z, [x11, #12]
-add x11,x11,#16
+fmopa za0.s,p0/m,p0/m,z24.s,z14.s
+fmopa za1.s,p0/m,p0/m,z24.s,z15.s
+fmopa za2.s,p0/m,p0/m,z25.s,z14.s
+fmopa za3.s,p0/m,p0/m,z25.s,z15.s
 fmla z0.s,p0/m,z18.s,z26.s
 fmla z1.s,p0/m,z19.s,z26.s
 fmla z2.s,p0/m,z18.s,z27.s
 fmla z3.s,p0/m,z19.s,z27.s
+incb x11, ALL, MUL #2
+fmla z0.s,p0/m,z10.s,z30.s
+fmla z1.s,p0/m,z11.s,z30.s
+fmla z2.s,p0/m,z10.s,z31.s
+fmla z3.s,p0/m,z11.s,z31.s
+ld1rw {z22.s}, p0/z, [x11]
+ld1rw {z23.s}, p0/z, [x11, #4]
+ld1rw {z24.s}, p0/z, [x11, #8]
+ld1rw {z25.s}, p0/z, [x11, #12]
+fmla z0.s,p0/m,z12.s,z20.s
+fmla z1.s,p0/m,z13.s,z20.s
+fmla z2.s,p0/m,z12.s,z21.s
+fmla z3.s,p0/m,z13.s,z21.s
+add x11,x11,#16
 fmla z4.s,p0/m,z18.s,z28.s
 fmla z5.s,p0/m,z19.s,z28.s
 fmla z6.s,p0/m,z18.s,z29.s
 fmla z7.s,p0/m,z19.s,z29.s
-incb x11, ALL, MUL #2
-ld1rw {z26.s}, p0/z, [x11]
-ld1rw {z27.s}, p0/z, [x11, #4]
-ld1rw {z28.s}, p0/z, [x11, #8]
-ld1rw {z29.s}, p0/z, [x11, #12]
-fmla z0.s,p0/m,z30.s,z20.s
-fmla z1.s,p0/m,z31.s,z20.s
-fmla z2.s,p0/m,z30.s,z21.s
-fmla z3.s,p0/m,z31.s,z21.s
-add x11,x11,#16
 ld1w {z20.s}, p0/z, [x11]
 ld1w {z21.s}, p0/z, [x11, #1, MUL VL]
+fmla z4.s,p0/m,z10.s,z8.s
+fmla z5.s,p0/m,z11.s,z8.s
+fmla z6.s,p0/m,z10.s,z9.s
+fmla z7.s,p0/m,z11.s,z9.s
 add x11,x11,#16
-fmla z4.s,p0/m,z30.s,z16.s
-fmla z5.s,p0/m,z31.s,z16.s
-fmla z6.s,p0/m,z30.s,z17.s
-fmla z7.s,p0/m,z31.s,z17.s
+fmla z4.s,p0/m,z12.s,z16.s
+fmla z5.s,p0/m,z13.s,z16.s
+fmla z6.s,p0/m,z12.s,z17.s
+fmla z7.s,p0/m,z13.s,z17.s
 incb x11, ALL, MUL #2
 ld1w {z16.s}, p0/z, [x11]
 ld1w {z17.s}, p0/z, [x11, #1, MUL VL]
 add x11,x11,#16
-fmla z0.s,p0/m,z8.s,z22.s
-fmla z1.s,p0/m,z9.s,z22.s
-fmla z2.s,p0/m,z8.s,z23.s
-fmla z3.s,p0/m,z9.s,z23.s
-fmla z4.s,p0/m,z8.s,z24.s
-fmla z5.s,p0/m,z9.s,z24.s
-fmla z6.s,p0/m,z8.s,z25.s
-fmla z7.s,p0/m,z9.s,z25.s
+fmla z0.s,p0/m,z14.s,z22.s
+fmla z1.s,p0/m,z15.s,z22.s
+fmla z2.s,p0/m,z14.s,z23.s
+fmla z3.s,p0/m,z15.s,z23.s
 incb x11, ALL, MUL #2
 ld1w {z18.s}, p0/z, [x2, #6, MUL VL]
 ld1w {z19.s}, p0/z, [x2, #7, MUL VL]
 add x1,x1,#64
-fmla z0.s,p0/m,z10.s,z26.s
-fmla z1.s,p0/m,z11.s,z26.s
-fmla z2.s,p0/m,z10.s,z27.s
-fmla z3.s,p0/m,z11.s,z27.s
-fmla z4.s,p0/m,z10.s,z28.s
-fmla z5.s,p0/m,z11.s,z28.s
-fmla z6.s,p0/m,z10.s,z29.s
-fmla z7.s,p0/m,z11.s,z29.s
+fmla z4.s,p0/m,z14.s,z24.s
+fmla z5.s,p0/m,z15.s,z24.s
+fmla z6.s,p0/m,z14.s,z25.s
+fmla z7.s,p0/m,z15.s,z25.s
 ld1w {z22.s}, p0/z, [x11]
 ld1w {z23.s}, p0/z, [x11, #1, MUL VL]
 incb x1, ALL, MUL #8
@@ -2976,40 +2976,36 @@ ld1rw {z26.s}, p0/z, [x11]
 ld1rw {z27.s}, p0/z, [x11, #4]
 ld1rw {z28.s}, p0/z, [x11, #8]
 ld1rw {z29.s}, p0/z, [x11, #12]
+add x11,x11,#16
+incb x11, ALL, MUL #2
+ld1rw {z30.s}, p0/z, [x11]
+ld1rw {z31.s}, p0/z, [x11, #4]
+ld1rw {z8.s}, p0/z, [x11, #8]
+ld1rw {z9.s}, p0/z, [x11, #12]
 fmopa za0.s,p0/m,p0/m,z20.s,z18.s
 fmopa za1.s,p0/m,p0/m,z20.s,z19.s
 fmopa za2.s,p0/m,p0/m,z21.s,z18.s
 fmopa za3.s,p0/m,p0/m,z21.s,z19.s
-ld1w {z30.s}, p0/z, [x2]
-ld1w {z31.s}, p0/z, [x2, #1, MUL VL]
+ld1w {z10.s}, p0/z, [x2]
+ld1w {z11.s}, p0/z, [x2, #1, MUL VL]
 add x11,x11,#16
-fmopa za0.s,p0/m,p0/m,z16.s,z30.s
-fmopa za1.s,p0/m,p0/m,z16.s,z31.s
-fmopa za2.s,p0/m,p0/m,z17.s,z30.s
-fmopa za3.s,p0/m,p0/m,z17.s,z31.s
+fmopa za0.s,p0/m,p0/m,z16.s,z10.s
+fmopa za1.s,p0/m,p0/m,z16.s,z11.s
+fmopa za2.s,p0/m,p0/m,z17.s,z10.s
+fmopa za3.s,p0/m,p0/m,z17.s,z11.s
 incb x11, ALL, MUL #2
-ld1w {z8.s}, p0/z, [x2, #2, MUL VL]
-ld1w {z9.s}, p0/z, [x2, #3, MUL VL]
+ld1w {z12.s}, p0/z, [x2, #2, MUL VL]
+ld1w {z13.s}, p0/z, [x2, #3, MUL VL]
 ld1rw {z20.s}, p0/z, [x11]
 ld1rw {z21.s}, p0/z, [x11, #4]
 ld1rw {z16.s}, p0/z, [x11, #8]
 ld1rw {z17.s}, p0/z, [x11, #12]
-fmopa za0.s,p0/m,p0/m,z22.s,z8.s
-fmopa za1.s,p0/m,p0/m,z22.s,z9.s
-fmopa za2.s,p0/m,p0/m,z23.s,z8.s
-fmopa za3.s,p0/m,p0/m,z23.s,z9.s
-ld1w {z10.s}, p0/z, [x2, #4, MUL VL]
-ld1w {z11.s}, p0/z, [x2, #5, MUL VL]
-add x11,x11,#16
-fmopa za0.s,p0/m,p0/m,z24.s,z10.s
-fmopa za1.s,p0/m,p0/m,z24.s,z11.s
-fmopa za2.s,p0/m,p0/m,z25.s,z10.s
-fmopa za3.s,p0/m,p0/m,z25.s,z11.s
-incb x11, ALL, MUL #2
-ld1rw {z22.s}, p0/z, [x11]
-ld1rw {z23.s}, p0/z, [x11, #4]
-ld1rw {z24.s}, p0/z, [x11, #8]
-ld1rw {z25.s}, p0/z, [x11, #12]
+fmopa za0.s,p0/m,p0/m,z22.s,z12.s
+fmopa za1.s,p0/m,p0/m,z22.s,z13.s
+fmopa za2.s,p0/m,p0/m,z23.s,z12.s
+fmopa za3.s,p0/m,p0/m,z23.s,z13.s
+ld1w {z14.s}, p0/z, [x2, #4, MUL VL]
+ld1w {z15.s}, p0/z, [x2, #5, MUL VL]
 fmla z0.s,p0/m,z18.s,z26.s
 fmla z1.s,p0/m,z19.s,z26.s
 fmla z2.s,p0/m,z18.s,z27.s
@@ -3019,36 +3015,40 @@ fmla z5.s,p0/m,z19.s,z28.s
 fmla z6.s,p0/m,z18.s,z29.s
 fmla z7.s,p0/m,z19.s,z29.s
 add x11,x11,#16
-fmla z0.s,p0/m,z30.s,z20.s
-fmla z1.s,p0/m,z31.s,z20.s
-fmla z2.s,p0/m,z30.s,z21.s
-fmla z3.s,p0/m,z31.s,z21.s
-fmla z4.s,p0/m,z30.s,z16.s
-fmla z5.s,p0/m,z31.s,z16.s
-fmla z6.s,p0/m,z30.s,z17.s
-fmla z7.s,p0/m,z31.s,z17.s
+fmopa za0.s,p0/m,p0/m,z24.s,z14.s
+fmopa za1.s,p0/m,p0/m,z24.s,z15.s
+fmopa za2.s,p0/m,p0/m,z25.s,z14.s
+fmopa za3.s,p0/m,p0/m,z25.s,z15.s
+fmla z0.s,p0/m,z10.s,z30.s
+fmla z1.s,p0/m,z11.s,z30.s
+fmla z2.s,p0/m,z10.s,z31.s
+fmla z3.s,p0/m,z11.s,z31.s
+fmla z4.s,p0/m,z10.s,z8.s
+fmla z5.s,p0/m,z11.s,z8.s
+fmla z6.s,p0/m,z10.s,z9.s
+fmla z7.s,p0/m,z11.s,z9.s
 incb x11, ALL, MUL #2
-fmla z0.s,p0/m,z8.s,z22.s
-fmla z1.s,p0/m,z9.s,z22.s
-fmla z2.s,p0/m,z8.s,z23.s
-fmla z3.s,p0/m,z9.s,z23.s
-fmla z4.s,p0/m,z8.s,z24.s
-fmla z5.s,p0/m,z9.s,z24.s
-fmla z6.s,p0/m,z8.s,z25.s
-fmla z7.s,p0/m,z9.s,z25.s
-ld1rw {z26.s}, p0/z, [x11]
-ld1rw {z27.s}, p0/z, [x11, #4]
-ld1rw {z28.s}, p0/z, [x11, #8]
-ld1rw {z29.s}, p0/z, [x11, #12]
+fmla z0.s,p0/m,z12.s,z20.s
+fmla z1.s,p0/m,z13.s,z20.s
+fmla z2.s,p0/m,z12.s,z21.s
+fmla z3.s,p0/m,z13.s,z21.s
+fmla z4.s,p0/m,z12.s,z16.s
+fmla z5.s,p0/m,z13.s,z16.s
+fmla z6.s,p0/m,z12.s,z17.s
+fmla z7.s,p0/m,z13.s,z17.s
+ld1rw {z22.s}, p0/z, [x11]
+ld1rw {z23.s}, p0/z, [x11, #4]
+ld1rw {z24.s}, p0/z, [x11, #8]
+ld1rw {z25.s}, p0/z, [x11, #12]
 add x1,x1,#64
-fmla z0.s,p0/m,z10.s,z26.s
-fmla z1.s,p0/m,z11.s,z26.s
-fmla z2.s,p0/m,z10.s,z27.s
-fmla z3.s,p0/m,z11.s,z27.s
-fmla z4.s,p0/m,z10.s,z28.s
-fmla z5.s,p0/m,z11.s,z28.s
-fmla z6.s,p0/m,z10.s,z29.s
-fmla z7.s,p0/m,z11.s,z29.s
+fmla z0.s,p0/m,z14.s,z22.s
+fmla z1.s,p0/m,z15.s,z22.s
+fmla z2.s,p0/m,z14.s,z23.s
+fmla z3.s,p0/m,z15.s,z23.s
+fmla z4.s,p0/m,z14.s,z24.s
+fmla z5.s,p0/m,z15.s,z24.s
+fmla z6.s,p0/m,z14.s,z25.s
+fmla z7.s,p0/m,z15.s,z25.s
 incb x1, ALL, MUL #8
 incb x2, ALL, MUL #6
 .ukr7_done:
@@ -3960,65 +3960,57 @@ fmopa za2.s,p0/m,p0/m,z23.s,z8.s
 fmopa za3.s,p0/m,p0/m,z23.s,z9.s
 ld1w {z10.s}, p0/z, [x2, #4, MUL VL]
 ld1w {z11.s}, p0/z, [x2, #5, MUL VL]
-ld1rw {z24.s}, p0/z, [x1]
-ld1rw {z25.s}, p0/z, [x1, #4]
-ld1rw {z20.s}, p0/z, [x1, #8]
-ld1rw {z21.s}, p0/z, [x1, #12]
 add x11,x1,#24
 fmopa za0.s,p0/m,p0/m,z28.s,z10.s
 fmopa za1.s,p0/m,p0/m,z28.s,z11.s
 fmopa za2.s,p0/m,p0/m,z29.s,z10.s
 fmopa za3.s,p0/m,p0/m,z29.s,z11.s
-fmla z0.s,p0/m,z26.s,z24.s
-fmla z1.s,p0/m,z27.s,z24.s
-fmla z2.s,p0/m,z26.s,z25.s
-fmla z3.s,p0/m,z27.s,z25.s
-fmla z4.s,p0/m,z26.s,z20.s
-fmla z5.s,p0/m,z27.s,z20.s
-fmla z6.s,p0/m,z26.s,z21.s
-fmla z7.s,p0/m,z27.s,z21.s
 incb x11, ALL, MUL #2
-ld1rw {z28.s}, p0/z, [x11]
-ld1rw {z29.s}, p0/z, [x11, #4]
-ld1rw {z24.s}, p0/z, [x11, #8]
-ld1rw {z25.s}, p0/z, [x11, #12]
-ld1rw {z20.s}, p0/z, [x11, #16]
-ld1rw {z21.s}, p0/z, [x11, #20]
-ld1rw {z22.s}, p0/z, [x1, #16]
-ld1rw {z23.s}, p0/z, [x1, #20]
+ld1rw {z20.s}, p0/z, [x11]
+ld1rw {z21.s}, p0/z, [x11, #4]
+ld1rw {z22.s}, p0/z, [x11, #8]
+ld1rw {z23.s}, p0/z, [x11, #12]
+ld1rw {z28.s}, p0/z, [x11, #16]
+ld1rw {z29.s}, p0/z, [x11, #20]
+ld1rw {z12.s}, p0/z, [x1]
+ld1rw {z13.s}, p0/z, [x1, #4]
+ld1rw {z14.s}, p0/z, [x1, #8]
+ld1rw {z15.s}, p0/z, [x1, #12]
+ld1rw {z24.s}, p0/z, [x1, #16]
+ld1rw {z25.s}, p0/z, [x1, #20]
 add x11,x11,#24
-fmla z16.s,p0/m,z26.s,z22.s
-fmla z17.s,p0/m,z27.s,z22.s
-fmla z18.s,p0/m,z26.s,z23.s
-fmla z19.s,p0/m,z27.s,z23.s
-fmla z0.s,p0/m,z30.s,z28.s
-fmla z1.s,p0/m,z31.s,z28.s
-fmla z2.s,p0/m,z30.s,z29.s
-fmla z3.s,p0/m,z31.s,z29.s
-fmla z4.s,p0/m,z30.s,z24.s
-fmla z5.s,p0/m,z31.s,z24.s
-fmla z6.s,p0/m,z30.s,z25.s
-fmla z7.s,p0/m,z31.s,z25.s
+fmla z0.s,p0/m,z26.s,z12.s
+fmla z1.s,p0/m,z27.s,z12.s
+fmla z2.s,p0/m,z26.s,z13.s
+fmla z3.s,p0/m,z27.s,z13.s
+fmla z4.s,p0/m,z26.s,z14.s
+fmla z5.s,p0/m,z27.s,z14.s
+fmla z6.s,p0/m,z26.s,z15.s
+fmla z7.s,p0/m,z27.s,z15.s
+fmla z16.s,p0/m,z26.s,z24.s
+fmla z17.s,p0/m,z27.s,z24.s
+fmla z18.s,p0/m,z26.s,z25.s
+fmla z19.s,p0/m,z27.s,z25.s
 incb x11, ALL, MUL #2
-ld1rw {z22.s}, p0/z, [x11]
-ld1rw {z23.s}, p0/z, [x11, #4]
-ld1rw {z28.s}, p0/z, [x11, #8]
-ld1rw {z29.s}, p0/z, [x11, #12]
+ld1rw {z12.s}, p0/z, [x11]
+ld1rw {z13.s}, p0/z, [x11, #4]
+ld1rw {z14.s}, p0/z, [x11, #8]
+ld1rw {z15.s}, p0/z, [x11, #12]
 ld1rw {z24.s}, p0/z, [x11, #16]
 ld1rw {z25.s}, p0/z, [x11, #20]
 add x11,x11,#24
-fmla z16.s,p0/m,z30.s,z20.s
-fmla z17.s,p0/m,z31.s,z20.s
-fmla z18.s,p0/m,z30.s,z21.s
-fmla z19.s,p0/m,z31.s,z21.s
-fmla z0.s,p0/m,z8.s,z22.s
-fmla z1.s,p0/m,z9.s,z22.s
-fmla z2.s,p0/m,z8.s,z23.s
-fmla z3.s,p0/m,z9.s,z23.s
-fmla z4.s,p0/m,z8.s,z28.s
-fmla z5.s,p0/m,z9.s,z28.s
-fmla z6.s,p0/m,z8.s,z29.s
-fmla z7.s,p0/m,z9.s,z29.s
+fmla z0.s,p0/m,z30.s,z20.s
+fmla z1.s,p0/m,z31.s,z20.s
+fmla z2.s,p0/m,z30.s,z21.s
+fmla z3.s,p0/m,z31.s,z21.s
+fmla z4.s,p0/m,z30.s,z22.s
+fmla z5.s,p0/m,z31.s,z22.s
+fmla z6.s,p0/m,z30.s,z23.s
+fmla z7.s,p0/m,z31.s,z23.s
+fmla z16.s,p0/m,z30.s,z28.s
+fmla z17.s,p0/m,z31.s,z28.s
+fmla z18.s,p0/m,z30.s,z29.s
+fmla z19.s,p0/m,z31.s,z29.s
 incb x11, ALL, MUL #2
 ld1rw {z20.s}, p0/z, [x11]
 ld1rw {z21.s}, p0/z, [x11, #4]
@@ -4034,6 +4026,10 @@ fmla z19.s,p0/m,z9.s,z25.s
 decb x11, ALL, MUL #6
 ld1w {z24.s}, p0/z, [x11, #6, MUL VL]
 ld1w {z25.s}, p0/z, [x11, #7, MUL VL]
+fmla z0.s,p0/m,z8.s,z12.s
+fmla z1.s,p0/m,z9.s,z12.s
+fmla z2.s,p0/m,z8.s,z13.s
+fmla z3.s,p0/m,z9.s,z13.s
 add x11,x11,#24
 fmla z0.s,p0/m,z10.s,z20.s
 fmla z1.s,p0/m,z11.s,z20.s
@@ -4042,6 +4038,10 @@ fmla z3.s,p0/m,z11.s,z21.s
 incb x11, ALL, MUL #8
 ld1w {z20.s}, p0/z, [x11]
 ld1w {z21.s}, p0/z, [x11, #1, MUL VL]
+fmla z4.s,p0/m,z8.s,z14.s
+fmla z5.s,p0/m,z9.s,z14.s
+fmla z6.s,p0/m,z8.s,z15.s
+fmla z7.s,p0/m,z9.s,z15.s
 add x11,x11,#24
 fmla z4.s,p0/m,z10.s,z22.s
 fmla z5.s,p0/m,z11.s,z22.s
@@ -4083,67 +4083,67 @@ fmopa za2.s,p0/m,p0/m,z23.s,z8.s
 fmopa za3.s,p0/m,p0/m,z23.s,z9.s
 ld1w {z10.s}, p0/z, [x2, #4, MUL VL]
 ld1w {z11.s}, p0/z, [x2, #5, MUL VL]
-ld1rw {z24.s}, p0/z, [x1]
-ld1rw {z25.s}, p0/z, [x1, #4]
-ld1rw {z20.s}, p0/z, [x1, #8]
-ld1rw {z21.s}, p0/z, [x1, #12]
 add x11,x1,#24
 fmopa za0.s,p0/m,p0/m,z28.s,z10.s
 fmopa za1.s,p0/m,p0/m,z28.s,z11.s
 fmopa za2.s,p0/m,p0/m,z29.s,z10.s
 fmopa za3.s,p0/m,p0/m,z29.s,z11.s
-fmla z0.s,p0/m,z26.s,z24.s
-fmla z1.s,p0/m,z27.s,z24.s
-fmla z2.s,p0/m,z26.s,z25.s
-fmla z3.s,p0/m,z27.s,z25.s
-fmla z4.s,p0/m,z26.s,z20.s
-fmla z5.s,p0/m,z27.s,z20.s
-fmla z6.s,p0/m,z26.s,z21.s
-fmla z7.s,p0/m,z27.s,z21.s
 incb x11, ALL, MUL #2
-ld1rw {z28.s}, p0/z, [x11]
-ld1rw {z29.s}, p0/z, [x11, #4]
-ld1rw {z24.s}, p0/z, [x11, #8]
-ld1rw {z25.s}, p0/z, [x11, #12]
-ld1rw {z20.s}, p0/z, [x11, #16]
-ld1rw {z21.s}, p0/z, [x11, #20]
-ld1rw {z22.s}, p0/z, [x1, #16]
-ld1rw {z23.s}, p0/z, [x1, #20]
+ld1rw {z20.s}, p0/z, [x11]
+ld1rw {z21.s}, p0/z, [x11, #4]
+ld1rw {z22.s}, p0/z, [x11, #8]
+ld1rw {z23.s}, p0/z, [x11, #12]
+ld1rw {z28.s}, p0/z, [x11, #16]
+ld1rw {z29.s}, p0/z, [x11, #20]
+ld1rw {z12.s}, p0/z, [x1]
+ld1rw {z13.s}, p0/z, [x1, #4]
+ld1rw {z14.s}, p0/z, [x1, #8]
+ld1rw {z15.s}, p0/z, [x1, #12]
+ld1rw {z24.s}, p0/z, [x1, #16]
+ld1rw {z25.s}, p0/z, [x1, #20]
 add x11,x11,#24
-fmla z16.s,p0/m,z26.s,z22.s
-fmla z17.s,p0/m,z27.s,z22.s
-fmla z18.s,p0/m,z26.s,z23.s
-fmla z19.s,p0/m,z27.s,z23.s
-fmla z0.s,p0/m,z30.s,z28.s
-fmla z1.s,p0/m,z31.s,z28.s
-fmla z2.s,p0/m,z30.s,z29.s
-fmla z3.s,p0/m,z31.s,z29.s
-fmla z4.s,p0/m,z30.s,z24.s
-fmla z5.s,p0/m,z31.s,z24.s
-fmla z6.s,p0/m,z30.s,z25.s
-fmla z7.s,p0/m,z31.s,z25.s
+fmla z0.s,p0/m,z26.s,z12.s
+fmla z1.s,p0/m,z27.s,z12.s
+fmla z2.s,p0/m,z26.s,z13.s
+fmla z3.s,p0/m,z27.s,z13.s
+fmla z4.s,p0/m,z26.s,z14.s
+fmla z5.s,p0/m,z27.s,z14.s
+fmla z6.s,p0/m,z26.s,z15.s
+fmla z7.s,p0/m,z27.s,z15.s
+fmla z16.s,p0/m,z26.s,z24.s
+fmla z17.s,p0/m,z27.s,z24.s
+fmla z18.s,p0/m,z26.s,z25.s
+fmla z19.s,p0/m,z27.s,z25.s
 incb x11, ALL, MUL #2
-ld1rw {z22.s}, p0/z, [x11]
-ld1rw {z23.s}, p0/z, [x11, #4]
-ld1rw {z28.s}, p0/z, [x11, #8]
-ld1rw {z29.s}, p0/z, [x11, #12]
+ld1rw {z12.s}, p0/z, [x11]
+ld1rw {z13.s}, p0/z, [x11, #4]
+ld1rw {z14.s}, p0/z, [x11, #8]
+ld1rw {z15.s}, p0/z, [x11, #12]
 ld1rw {z24.s}, p0/z, [x11, #16]
 ld1rw {z25.s}, p0/z, [x11, #20]
 add x11,x11,#24
-fmla z16.s,p0/m,z30.s,z20.s
-fmla z17.s,p0/m,z31.s,z20.s
-fmla z18.s,p0/m,z30.s,z21.s
-fmla z19.s,p0/m,z31.s,z21.s
-fmla z0.s,p0/m,z8.s,z22.s
-fmla z1.s,p0/m,z9.s,z22.s
-fmla z2.s,p0/m,z8.s,z23.s
-fmla z3.s,p0/m,z9.s,z23.s
-fmla z4.s,p0/m,z8.s,z28.s
-fmla z5.s,p0/m,z9.s,z28.s
-fmla z6.s,p0/m,z8.s,z29.s
-fmla z7.s,p0/m,z9.s,z29.s
+fmla z0.s,p0/m,z30.s,z20.s
+fmla z1.s,p0/m,z31.s,z20.s
+fmla z2.s,p0/m,z30.s,z21.s
+fmla z3.s,p0/m,z31.s,z21.s
+fmla z4.s,p0/m,z30.s,z22.s
+fmla z5.s,p0/m,z31.s,z22.s
+fmla z6.s,p0/m,z30.s,z23.s
+fmla z7.s,p0/m,z31.s,z23.s
+fmla z16.s,p0/m,z30.s,z28.s
+fmla z17.s,p0/m,z31.s,z28.s
+fmla z18.s,p0/m,z30.s,z29.s
+fmla z19.s,p0/m,z31.s,z29.s
 incb x11, ALL, MUL #2
 add x1,x1,#96
+fmla z0.s,p0/m,z8.s,z12.s
+fmla z1.s,p0/m,z9.s,z12.s
+fmla z2.s,p0/m,z8.s,z13.s
+fmla z3.s,p0/m,z9.s,z13.s
+fmla z4.s,p0/m,z8.s,z14.s
+fmla z5.s,p0/m,z9.s,z14.s
+fmla z6.s,p0/m,z8.s,z15.s
+fmla z7.s,p0/m,z9.s,z15.s
 fmla z16.s,p0/m,z8.s,z24.s
 fmla z17.s,p0/m,z9.s,z24.s
 fmla z18.s,p0/m,z8.s,z25.s
