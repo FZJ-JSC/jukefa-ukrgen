@@ -384,6 +384,7 @@ class address_speller:
         for n, (s_src, step) in enumerate(steps):
             o = lsc_addr_compute(comp, s_src, dst, self.step_delta(step, comp), scalar_tile)
             o.properties = dict(props, step=step)
+            self.with_values(o, step)
             if advance is not None and len(steps) - 1 == n:
                 o.properties["advance"] = advance
             out.append(o)
@@ -472,6 +473,29 @@ class address_speller:
             i += 1
         return out
 
+    def with_values(self, op, step: tuple):
+        """
+        The setup values a step reads, as the operation's reads by name: what
+        orders it after the operations that compute them, and lets liveness
+        and the allocation see the value's register live at its use
+        :param op: the address computation the step is on
+        :param step: the step (its values from step_values)
+        :return: the operation
+        """
+        before = len(op.indices)
+        for value in step_values(step):
+            op.indices.append(lsc_reg_index(value_name(value, self.program), [0]))
+            op.tiles.append(scalar_tile)
+            op.reg_types.append(lsc_reg_type.value)
+            op.reads.append(len(op.indices) - 1)
+        if op.rtypes is None:
+            # a slot per index: the address slots stay untyped (None: the
+            # emitter's aregs hold them), the values are general registers -
+            # every slot having one entry is what the passes reading rtypes
+            # beside the indices expect
+            op.rtypes = [None] * before + [rgt.GP] * (len(op.indices) - before)
+        return op
+
     def rebuilt(self, ops: list, steps: list, comp: str, src: int, dst: int) -> list:
         """
         ops' moves as steps (from src into dst), the same delta in all - a
@@ -487,13 +511,7 @@ class address_speller:
         for n, st in enumerate(steps):
             o = lsc_addr_compute(comp, src if 0 == n else dst, dst, self.step_delta(st, comp), scalar_tile)
             o.properties = dict(props, step=st)
-            # the values it adds read by name: what orders it after their
-            # setup's operations (docs/ADDRESSING_PLAN.md setup values, 1)
-            for value in step_values(st):
-                o.indices.append(lsc_reg_index(value_name(value, self.program), [0]))
-                o.tiles.append(scalar_tile)
-                o.reg_types.append(lsc_reg_type.value)
-                o.reads.append(len(o.indices) - 1)
+            self.with_values(o, st)
             if advance is not None and len(steps) - 1 == n:
                 o.properties["advance"] = advance
             out.append(o)
