@@ -110,7 +110,8 @@ class model_stage(stage):
                                 f"rotate (0,1,2,0,...), blocked:<n> (n accesses per "
                                 f"register; n an expression of the kernel's sizes m, n, k "
                                 f"and R, its address registers: blocked:mn/R, blocked:2*n/R) "
-                                f"or phase (one register per STO and direction)",
+                                f"or phase (one register per STO and direction), "
+                                f"or perpart (one address register per split microtile part)",
                     required=False)
             self.params[f"{comp}-addr-forms"] = stage_param(
                     value=None, default=None, required=False,

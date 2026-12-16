@@ -776,7 +776,8 @@ class program_builder:
         if key not in phases:
             phases.append(key)
         reg = plan.pattern.select(self.coords[comp].index(coord), phases.index(key),
-                                  plan.registers, self.phase_count(comp))
+                                  plan.registers, self.phase_count(comp),
+                                  part=self.part_index)
         oid = self.db.add(comp, elements)
         self.addr_setup.setdefault((comp, reg), oid)
         return addr_ref(component=comp, reg=reg, offset=oid)

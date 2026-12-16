@@ -189,6 +189,9 @@ class addr_pattern:
                          0,1,0,1 and a store 2,3,2,3 - the independence of
                          several pointers without a pointer per column
         phase+blocked:N  as phase+rotate, blocked:N within the phase's share
+        perpart     one register per split part: part p uses register p (mod
+                    R), so each part walks its own pointer and the parts'
+                    walks never rewind each other
     """
 
     def __init__(self, kind: str, block: int = 1):
@@ -212,22 +215,29 @@ class addr_pattern:
             block = arg_value(arg, values or {})
             if block > 0:
                 return addr_pattern("phase+blocked", block)
+        if "perpart" == name and not arg:
+            return addr_pattern("perpart")
         if "blocked" == name and arg:
             block = arg_value(arg, values or {})
             if block > 0:
                 return addr_pattern("blocked", block)
         raise ValueError(f"not an address register pattern: {spec} "
                          f"(rotate, blocked:<n or an expression of m, n, k, R>, phase, "
-                         f"phase+rotate or phase+blocked:<n>)")
+                         f"phase+rotate, phase+blocked:<n> or perpart)")
 
-    def select(self, access: int, phase: int, registers: int, phases: int = 1) -> int:
+    def select(self, access: int, phase: int, registers: int, phases: int = 1,
+               part: int = 0) -> int:
         """
         :param access: position of the access among the component's accesses
         :param phase: index of the access's phase
         :param registers: number of address registers
         :param phases: how many phases the component has - what phase+... splits
             the registers among
+        :param part: index of the split microtile's part, and how many parts
+        :return: the address register slot
         """
+        if "perpart" == self.kind:
+            return part % max(1, registers)
         if "phase" == self.kind:
             return phase % registers
         if self.kind.startswith("phase+"):

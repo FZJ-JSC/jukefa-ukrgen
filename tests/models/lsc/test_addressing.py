@@ -98,6 +98,15 @@ class test_patterns(unittest.TestCase):
         self.assertEqual([1] * 8, self.split("phase+rotate", 3, 2, 1))
         self.assertEqual([2] * 8, self.split("phase+rotate", 3, 2, 2))
 
+    def test_perpart(self):
+        p = addr_pattern.parse("perpart")
+        self.assertEqual([0] * 4, [p.select(i, 0, 2, 1, part=0) for i in range(4)])
+        self.assertEqual([1] * 4, [p.select(i, 0, 2, 1, part=1) for i in range(4)])
+        # one register: both parts share it
+        self.assertEqual([0] * 4, [p.select(i, 0, 1, 1, part=1) for i in range(4)])
+        with self.assertRaises(ValueError):
+            addr_pattern.parse("perpart:2")
+
 
     def test_blocked_expressions(self):
         # the kernel's sizes and its address registers: 2vx14, k unrolled 4, 2 registers
