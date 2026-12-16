@@ -18,5 +18,9 @@ families:
     C-layout: ['n:c', 'm:s']
     sme-F64F64: 'on'
     pre-specialize-irmods: [fuse_slices, forward_slices, hoist_slices, unroll_loops, hoist, cluster]
+    sched-cycle-slots: "4:t,vf,t,vf,vl|sl,addr|i"
+    sched-buckets: "t:2,vf:2"
+    A-max-preload: '4'
+    B-max-preload: '4'
     unroll_loops-factor: '2'
     unroll_loops-registers: '1'
