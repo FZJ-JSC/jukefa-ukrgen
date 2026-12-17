@@ -5,6 +5,7 @@ Symbolic offsets, layout strides, the offset database and address patterns
 import unittest
 
 from ukrgen.models.lsc.addressing import offpoly, layout_strides, offset_db, addr_pattern
+from ukrgen.specializers.addresses import address_cost_model, parse_address_costs, DEFAULT_ADDRESS_COSTS
 from ukrgen.models.lsc.offset_polynomial import offset_polynomial as offpoly
 
 
@@ -139,6 +140,36 @@ class test_patterns(unittest.TestCase):
         for spec in ("blocked:x", "blocked:0", "blocked:n/0", "blocked:n-14", "blocked:n**2", "blocked:"):
             with self.subTest(spec=spec), self.assertRaises(ValueError):
                 addr_pattern.parse(spec, dict(m=2, n=14, k=4, R=2))
+
+
+class test_address_costs(unittest.TestCase):
+
+    class speller:
+        def offset_cost_plain(self, amount, comp):
+            return 7
+        def move_steps(self, amount, comp):
+            return [("imm", 16), ("vectors", 2), ("mul", ("stride(A,k)",), "add", 5, ())]
+
+    def test_parse(self):
+        self.assertEqual({}, parse_address_costs({}))
+        self.assertEqual({"imm": 2, "vectors": 1}, parse_address_costs("imm=2,vectors=1"))
+        self.assertEqual({"reg": 0}, parse_address_costs({"reg": 0}))
+        for bad, msg in (("nope=1", "unknown step"), ("imm=x", "whole number"),
+                         ("imm=-1", "0 or more"), ("imm", "name=cost")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, msg):
+                parse_address_costs(bad)
+
+    def test_model_defaults_and_overrides(self):
+        model = address_cost_model(self.speller())
+        self.assertEqual(DEFAULT_ADDRESS_COSTS, {"imm": 1, "vectors": 1, "reg": 1,
+                                                 "mul": 3, "offset": 1})
+        # no overrides: the legacy plain step cost, byte-identical ranking
+        self.assertEqual(7, model.move_cost(offpoly.const(1), "A"))
+        model = address_cost_model(self.speller(), {"imm": 2, "mul": 4})
+        self.assertEqual(2 + 1 + 4, model.move_cost(offpoly.const(1), "A"))
+        self.assertEqual(1, model.planned_cost(offpoly.const(1), "A"))
+        with self.assertRaises(ValueError):
+            address_cost_model(self.speller(), {"bogus": 1})
 
 
 if __name__ == "__main__":

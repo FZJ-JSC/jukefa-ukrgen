@@ -69,7 +69,10 @@ ld1d {z16.d}, p0/z, [x2, #1, MUL VL]
 ld1d {z17.d}, p0/z, [x2, #2, MUL VL]
 ld1d {z18.d}, p0/z, [x2, #3, MUL VL]
 ld1d {z19.d}, p0/z, [x1, #1, MUL VL]
-mov x10,x2
+ld1d {z20.d}, p0/z, [x2, #4, MUL VL]
+ld1d {z21.d}, p0/z, [x2, #5, MUL VL]
+ld1d {z22.d}, p0/z, [x2, #6, MUL VL]
+ld1d {z23.d}, p0/z, [x2, #7, MUL VL]
 fmopa za0.d,p0/m,p0/m,z6.d,z7.d
 fmopa za1.d,p0/m,p0/m,z6.d,z16.d
 fmopa za2.d,p0/m,p0/m,z6.d,z17.d
@@ -78,29 +81,29 @@ fmopa za4.d,p0/m,p0/m,z19.d,z7.d
 fmopa za5.d,p0/m,p0/m,z19.d,z16.d
 fmopa za6.d,p0/m,p0/m,z19.d,z17.d
 fmopa za7.d,p0/m,p0/m,z19.d,z18.d
-ld1d {z20.d}, p0/z, [x1, #2, MUL VL]
-ld1d {z21.d}, p0/z, [x2, #4, MUL VL]
-ld1d {z22.d}, p0/z, [x2, #5, MUL VL]
-ld1d {z23.d}, p0/z, [x2, #6, MUL VL]
-ld1d {z24.d}, p0/z, [x2, #7, MUL VL]
+ld1d {z24.d}, p0/z, [x1, #2, MUL VL]
 ld1d {z25.d}, p0/z, [x1, #3, MUL VL]
-incb x10, ALL, MUL #8
-fmopa za0.d,p0/m,p0/m,z20.d,z21.d
-fmopa za1.d,p0/m,p0/m,z20.d,z22.d
-fmopa za2.d,p0/m,p0/m,z20.d,z23.d
-fmopa za3.d,p0/m,p0/m,z20.d,z24.d
-fmopa za4.d,p0/m,p0/m,z25.d,z21.d
-fmopa za5.d,p0/m,p0/m,z25.d,z22.d
-fmopa za6.d,p0/m,p0/m,z25.d,z23.d
-fmopa za7.d,p0/m,p0/m,z25.d,z24.d
+incb x2, ALL, MUL #8
+fmopa za0.d,p0/m,p0/m,z24.d,z20.d
+fmopa za1.d,p0/m,p0/m,z24.d,z21.d
+fmopa za2.d,p0/m,p0/m,z24.d,z22.d
+fmopa za3.d,p0/m,p0/m,z24.d,z23.d
+fmopa za4.d,p0/m,p0/m,z25.d,z20.d
+fmopa za5.d,p0/m,p0/m,z25.d,z21.d
+fmopa za6.d,p0/m,p0/m,z25.d,z22.d
+fmopa za7.d,p0/m,p0/m,z25.d,z23.d
 ld1d {z26.d}, p0/z, [x1, #4, MUL VL]
-ld1d {z27.d}, p0/z, [x10]
-ld1d {z28.d}, p0/z, [x10, #1, MUL VL]
-ld1d {z29.d}, p0/z, [x10, #2, MUL VL]
-ld1d {z30.d}, p0/z, [x10, #3, MUL VL]
+ld1d {z27.d}, p0/z, [x2]
+ld1d {z28.d}, p0/z, [x2, #1, MUL VL]
+ld1d {z29.d}, p0/z, [x2, #2, MUL VL]
+ld1d {z30.d}, p0/z, [x2, #3, MUL VL]
 ld1d {z31.d}, p0/z, [x1, #5, MUL VL]
 ld1d {z0.d}, p0/z, [x1, #6, MUL VL]
 ld1d {z1.d}, p0/z, [x1, #7, MUL VL]
+ld1d {z2.d}, p0/z, [x2, #4, MUL VL]
+ld1d {z3.d}, p0/z, [x2, #5, MUL VL]
+ld1d {z4.d}, p0/z, [x2, #6, MUL VL]
+ld1d {z5.d}, p0/z, [x2, #7, MUL VL]
 fmopa za0.d,p0/m,p0/m,z26.d,z27.d
 fmopa za1.d,p0/m,p0/m,z26.d,z28.d
 fmopa za2.d,p0/m,p0/m,z26.d,z29.d
@@ -109,12 +112,8 @@ fmopa za4.d,p0/m,p0/m,z31.d,z27.d
 fmopa za5.d,p0/m,p0/m,z31.d,z28.d
 fmopa za6.d,p0/m,p0/m,z31.d,z29.d
 fmopa za7.d,p0/m,p0/m,z31.d,z30.d
-ld1d {z2.d}, p0/z, [x10, #4, MUL VL]
-ld1d {z3.d}, p0/z, [x10, #5, MUL VL]
-ld1d {z4.d}, p0/z, [x10, #6, MUL VL]
-ld1d {z5.d}, p0/z, [x10, #7, MUL VL]
+incb x2, ALL, MUL #8
 incb x1, ALL, MUL #8
-incb x2, ALL, MUL #16
 cbnz x0,.ukr7_loop
 .ukr7_last:
 fmopa za0.d,p0/m,p0/m,z0.d,z2.d
@@ -131,7 +130,10 @@ ld1d {z16.d}, p0/z, [x2, #1, MUL VL]
 ld1d {z17.d}, p0/z, [x2, #2, MUL VL]
 ld1d {z18.d}, p0/z, [x2, #3, MUL VL]
 ld1d {z19.d}, p0/z, [x1, #1, MUL VL]
-mov x10,x2
+ld1d {z20.d}, p0/z, [x2, #4, MUL VL]
+ld1d {z21.d}, p0/z, [x2, #5, MUL VL]
+ld1d {z22.d}, p0/z, [x2, #6, MUL VL]
+ld1d {z23.d}, p0/z, [x2, #7, MUL VL]
 fmopa za0.d,p0/m,p0/m,z6.d,z7.d
 fmopa za1.d,p0/m,p0/m,z6.d,z16.d
 fmopa za2.d,p0/m,p0/m,z6.d,z17.d
@@ -140,26 +142,22 @@ fmopa za4.d,p0/m,p0/m,z19.d,z7.d
 fmopa za5.d,p0/m,p0/m,z19.d,z16.d
 fmopa za6.d,p0/m,p0/m,z19.d,z17.d
 fmopa za7.d,p0/m,p0/m,z19.d,z18.d
-ld1d {z20.d}, p0/z, [x1, #2, MUL VL]
-ld1d {z21.d}, p0/z, [x2, #4, MUL VL]
-ld1d {z22.d}, p0/z, [x2, #5, MUL VL]
-ld1d {z23.d}, p0/z, [x2, #6, MUL VL]
-ld1d {z24.d}, p0/z, [x2, #7, MUL VL]
+ld1d {z24.d}, p0/z, [x1, #2, MUL VL]
 ld1d {z25.d}, p0/z, [x1, #3, MUL VL]
-incb x10, ALL, MUL #8
-fmopa za0.d,p0/m,p0/m,z20.d,z21.d
-fmopa za1.d,p0/m,p0/m,z20.d,z22.d
-fmopa za2.d,p0/m,p0/m,z20.d,z23.d
-fmopa za3.d,p0/m,p0/m,z20.d,z24.d
-fmopa za4.d,p0/m,p0/m,z25.d,z21.d
-fmopa za5.d,p0/m,p0/m,z25.d,z22.d
-fmopa za6.d,p0/m,p0/m,z25.d,z23.d
-fmopa za7.d,p0/m,p0/m,z25.d,z24.d
+incb x2, ALL, MUL #8
+fmopa za0.d,p0/m,p0/m,z24.d,z20.d
+fmopa za1.d,p0/m,p0/m,z24.d,z21.d
+fmopa za2.d,p0/m,p0/m,z24.d,z22.d
+fmopa za3.d,p0/m,p0/m,z24.d,z23.d
+fmopa za4.d,p0/m,p0/m,z25.d,z20.d
+fmopa za5.d,p0/m,p0/m,z25.d,z21.d
+fmopa za6.d,p0/m,p0/m,z25.d,z22.d
+fmopa za7.d,p0/m,p0/m,z25.d,z23.d
 ld1d {z26.d}, p0/z, [x1, #4, MUL VL]
-ld1d {z27.d}, p0/z, [x10]
-ld1d {z28.d}, p0/z, [x10, #1, MUL VL]
-ld1d {z29.d}, p0/z, [x10, #2, MUL VL]
-ld1d {z30.d}, p0/z, [x10, #3, MUL VL]
+ld1d {z27.d}, p0/z, [x2]
+ld1d {z28.d}, p0/z, [x2, #1, MUL VL]
+ld1d {z29.d}, p0/z, [x2, #2, MUL VL]
+ld1d {z30.d}, p0/z, [x2, #3, MUL VL]
 ld1d {z31.d}, p0/z, [x1, #5, MUL VL]
 fmopa za0.d,p0/m,p0/m,z26.d,z27.d
 fmopa za1.d,p0/m,p0/m,z26.d,z28.d
@@ -169,8 +167,8 @@ fmopa za4.d,p0/m,p0/m,z31.d,z27.d
 fmopa za5.d,p0/m,p0/m,z31.d,z28.d
 fmopa za6.d,p0/m,p0/m,z31.d,z29.d
 fmopa za7.d,p0/m,p0/m,z31.d,z30.d
+incb x2, ALL, MUL #4
 incb x1, ALL, MUL #6
-incb x2, ALL, MUL #12
 .ukr7_done:
 cbz x9,.ukr7_taildone
 .ukr7_tail:

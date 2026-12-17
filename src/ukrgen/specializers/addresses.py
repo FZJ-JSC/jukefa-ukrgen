@@ -52,6 +52,111 @@ def plannable(factors: tuple) -> bool:
     return 2 == len(factors) and "VL" == factors[0] and (factors[1].startswith("stride(") or "VL" == factors[1])
 
 
+#: the step kinds an address move spells into, and their default costs: every
+#: instruction one - the models that price an instruction differently override
+#: these by name (a move by a constant, vector lengths, a value register, the
+#: inline scaled multiply, an offset register's add)
+DEFAULT_ADDRESS_COSTS = {
+    "imm": 1,
+    "vectors": 1,
+    "reg": 1,
+    "mul": 3,
+    "offset": 1,
+}
+
+
+def parse_address_costs(value) -> dict[str, int]:
+    """
+    A cost override model: a mapping, or "name=cost,name=cost" text
+
+    :param value: the parameter's value
+    :return: step kind -> instruction cost
+    """
+    if isinstance(value, dict):
+        pairs = value.items()
+    else:
+        pairs = []
+        for item in str(value or "").replace(" ", "").split(","):
+            if not item:
+                continue
+            name, eq, cost = item.partition("=")
+            if not eq:
+                raise ValueError(f"--addrmerge-costs {value}: name=cost pairs, comma separated")
+            pairs.append((name, cost))
+    out = {}
+    for name, cost in pairs:
+        if name not in DEFAULT_ADDRESS_COSTS:
+            raise ValueError(f"--addrmerge-costs: unknown step {name!r} (known: "
+                             f"{', '.join(sorted(DEFAULT_ADDRESS_COSTS))})")
+        try:
+            n = int(cost)
+        except (TypeError, ValueError):
+            raise ValueError(f"--addrmerge-costs: {name}'s cost {cost!r} isn't a whole number") from None
+        if n < 0:
+            raise ValueError(f"--addrmerge-costs: {name}'s cost {n} - 0 or more")
+        out[name] = n
+    return out
+
+
+class address_cost_model:
+    """
+    Prices address moves the same way the specializer and the offset planner
+    do: the default is pure instruction count, an overrides mapping changes
+    step kinds' costs for tuning
+
+    :param speller: the address speller whose ISA capabilities the model asks
+    :param costs: step kind -> cost override, or None for the default one each
+    """
+
+    def __init__(self, speller, costs: dict | None = None):
+        self.speller = speller
+        self.costs = {k: int(v) for k, v in (costs or {}).items()}
+        for name, cost in self.costs.items():
+            if name not in DEFAULT_ADDRESS_COSTS:
+                raise ValueError(f"unknown address step {name!r}")
+            if cost < 0:
+                raise ValueError(f"address step {name} costs {cost} - 0 or more")
+
+    def step_cost(self, step: tuple) -> int:
+        """
+        One spelled address step's cost
+
+        :param step: the step tuple move_steps returned
+        :return: its instruction count by the model
+        """
+        kind = step[0]
+        if "mul" == kind:
+            # the inline scaled multiply: three instructions or its run where
+            # an offset register isn't available
+            return self.costs.get("mul", DEFAULT_ADDRESS_COSTS["mul"])
+        return self.costs.get(kind, DEFAULT_ADDRESS_COSTS.get(kind, 1))
+
+    def move_cost(self, amount: offpoly, comp: str) -> int:
+        """
+        The instructions moving an address register by `amount` spelled out
+        in place, by the model
+
+        :param amount: the move in bytes
+        :param comp: the component whose element size scales the terms
+        :return: its cost
+        """
+        if not self.costs:
+            return self.speller.offset_cost_plain(amount, comp)
+        return sum(self.step_cost(step) for step in self.speller.move_steps(amount, comp))
+
+    def planned_cost(self, amount: offpoly, comp: str) -> int:
+        """
+        One move by `amount` with an offset register holding it (its setup
+        priced separately)
+
+        :param amount: the move in bytes
+        :param comp: the component
+        :return: the cost of its add
+        """
+        return self.costs.get("offset", DEFAULT_ADDRESS_COSTS["offset"])
+
+
+
 class address_speller:
     """
     A program's address moves as one-instruction steps, the ISA asked what it
@@ -80,6 +185,9 @@ class address_speller:
         #: an add of three registers one instruction (not x86's: a copy too)
         self.three_operands = 1 == len([l for l in asmops.add(self.gen, dst=reg, reg1=self.gen.greg(1),
                                                               reg2=self.gen.greg(2)).splitlines() if l.strip()])
+        #: the shared cost model of address moves (pure instruction count
+        #: unless a caller constructs one with overrides)
+        self.cost_model = address_cost_model(self)
 
     def esize(self, comp: str) -> int:
         return adt_size(self.ctx.component_dts[comp])
@@ -179,7 +287,7 @@ class address_speller:
             steps += self.scaled_steps(value, n, split)
         return steps
 
-    def offset_cost(self, amount: offpoly, comp: str) -> int:
+    def offset_cost_plain(self, amount: offpoly, comp: str) -> int:
         """
         The instructions moving an address by amount takes spelled out: an
         immediate's add, a vector length's one, a stride's per set bit (where
@@ -203,6 +311,14 @@ class address_speller:
                 bit += 1
             cost += min(term, 3)
         return cost
+
+    def offset_cost(self, amount: offpoly, comp: str) -> int:
+        """
+        The instructions moving an address by amount takes spelled out, by
+        the shared cost model (pure instruction count unless its overrides
+        price a step differently)
+        """
+        return self.cost_model.move_cost(amount, comp)
 
     def ranked(self, program: ir_program) -> dict:
         """

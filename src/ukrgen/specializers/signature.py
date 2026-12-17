@@ -722,11 +722,23 @@ class signature_specializer:
         immediate = const * adt_size(self.ctx.component_dts[comp])
 
         # Offsets in vector lengths: [x, #n, MUL VL] where a signature takes n
-        # and nothing else is added; otherwise the address register moves by
-        # them first, along with any constant
+        # and nothing else is added; on SVE/SME the access's own register
+        # walks to it (a bump, netted into the loop's advance), elsewhere the
+        # scratch address holds it
         if vl:
             if any(_vl_form(s) and _accepts(s, "voffset", vl) for s in usable) and not const:
                 op.indices[0] = lsc_reg_index(comp, [reg])
+                return inserted + [op]
+            if "EXPLICIT" == self.ctx.gen.isa_setup().predication().name:
+                delta = offpoly.const(const) + offpoly.factor("VL", vl)
+                inserted.append(lsc_addr_compute(comp, reg, reg, delta, scalar_tile))
+                self.positions[(comp, reg)] = self.positions[(comp, reg)] + delta
+                walked = self.walked_by
+                walked[(comp, reg)] = walked.get((comp, reg), offpoly.const(0)) + delta
+                self.walked_by = walked
+                op.indices[0] = lsc_reg_index(comp, [reg])
+                # at its register exactly: a post-increment can be its (ldinc)
+                op.properties["at_register"] = True
                 return inserted + [op]
             if comp not in self.scratch:
                 self.scratch[comp] = self.new_reg(comp, "scratch address")
