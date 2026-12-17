@@ -4,11 +4,12 @@ addrmerge: an address register's moves with nothing between using it, one
 from __future__ import annotations
 
 from ...models.lsc.addressing import offpoly
+from ...models.lsc.decision import decision
 from ...models.lsc.operations import lsc_addr_compute, lsc_loop, lsc_load, lsc_store
 from .base import lsc_irmod, irmod_param, irmod_placement, blocks_and_sections
 from ...models.lsc.offset_polynomial import offset_polynomial as offpoly
 from ...specializers.addresses import (address_speller, address_cost_model,
-                                      parse_address_costs)
+                                      parse_address_costs, plannable)
 
 
 def _key(idx) -> tuple:
@@ -52,6 +53,28 @@ def _addresses(op) -> set[str]:
     return {idx.component for idx, rt in zip(op.indices, rtypes) if rt is None}
 
 
+#: the family name of the optimizer's budget decisions
+ADDR_PLAN = "addrplan"
+
+
+def _plan_branch(k: int) -> decision:
+    return decision(ADDR_PLAN, ("program",), f"k{k}")
+
+
+class _reg_plan:
+    """One component address register's analyzer output"""
+    def __init__(self, comp, reg, home, access_ops, targets, moves, advance, step, options):
+        self.comp = comp
+        self.reg = reg
+        self.home = home
+        self.access_ops = access_ops
+        self.targets = targets
+        self.moves = moves
+        self.advance = advance
+        self.step = step
+        self.options = options
+
+
 class _region:
     """One block section's two-pass address optimizer"""
 
@@ -77,6 +100,20 @@ class _region:
             return 0
         return self.model.move_cost(self.speller.bytes_of(comp, delta), comp)
 
+    def planned(self, comp: str, delta: offpoly):
+        """
+        A transition's planned register if one would make it shorter:
+        (key, plain cost, planned cost), or None
+        """
+        if _zero(delta):
+            return None
+        amount = self.speller.bytes_of(comp, delta)
+        plain = self.model.move_cost(amount, comp)
+        planned = self.model.planned_cost(amount, comp)
+        if planned >= plain or not all(plannable(f) for f, _ in amount.terms if f):
+            return None
+        return (str(amount), comp), plain, planned
+
     def legal(self, op, rel: offpoly) -> str | None:
         """the direct form an access at `rel` elements takes, or None"""
         terms = {f: c for f, c in _sym(rel).terms if c}
@@ -97,11 +134,30 @@ class _region:
                 return "voffset"
         return None
 
-    def optimize_reg(self, comp: str, reg: int):
+    @staticmethod
+    def _prune(states: dict) -> dict:
+        """Drop states dominated by another at the same base with a subset of
+        offsets at no higher cost"""
+        groups = {}
+        for (base, used), cost in states.items():
+            groups.setdefault(base, []).append((used, cost))
+        out = {}
+        for base, items in groups.items():
+            items.sort(key=lambda uc: (len(uc[0]), uc[1], sorted(str(k) for k in uc[0])))
+            kept = []
+            for used, cost in items:
+                if any(c <= cost and s.issubset(used) for s, c in kept):
+                    continue
+                kept.append((used, cost))
+            for used, cost in kept:
+                out[(base, used)] = cost
+        return out
+
+    def analyze_reg(self, comp: str, reg: int):
         """
         Analyze and plan one component address register's body section:
-        returns (remove ids, inserts by op id, replacements, sites changed) or
-        None to leave the register to the legacy merge
+        returns a _reg_plan with the Pareto options (used offset set, cost,
+        access bases, final advance), or None to leave the register alone
         """
         body = self.ops
         home_key = (comp, reg)
@@ -109,7 +165,7 @@ class _region:
             return None
         home = self.starts[home_key]
         access_ops, targets, moves, advances = [], [], [], []
-        for pos, op in enumerate(body):
+        for op in body:
             if isinstance(op, (lsc_load, lsc_store)):
                 if op.indices[0].component == comp and op.indices[0].indices[0] == reg:
                     access_ops.append(op)
@@ -120,9 +176,9 @@ class _region:
                 dst = op.indices[1].indices[0]
                 if src == dst == reg:
                     if "advance" in (op.properties or {}):
-                        advances.append(pos)
+                        advances.append(op)
                     else:
-                        moves.append(pos)
+                        moves.append(op)
                     continue
                 if src == reg or dst == reg:
                     return None     # an out-of-place use: leave the region
@@ -135,8 +191,11 @@ class _region:
         if advances:
             if len(advances) != 1:
                 return None
-            advance = body[advances[0]]
-            if advances[0] < max(moves + [i for i, op in enumerate(body) if op in access_ops]):
+            advance = advances[0]
+            idxs = [i for i, op in enumerate(body) if op in moves or op is advance]
+            pos = body.index(advance)
+            if pos < max(body.index(m) for m in moves) or \
+                    any(body.index(a) > pos for a in access_ops):
                 return None
             step = offpoly.of(advance.properties["advance"])
         else:
@@ -150,30 +209,52 @@ class _region:
                 by_key[k] = len(bases)
                 bases.append(p)
 
-        # DP: after access i, minimum cost to be at base b
-        inf = 1 << 30
-        states = {by_key[str(home)]: 0}
+        # DP: state (base index, used plotted offset keys) -> best cost
+        states = {(by_key[str(home)], frozenset()): 0}
         parents = []
         for op, target in zip(access_ops, targets):
             nxt, par = {}, {}
-            for b_prev, cost_prev in states.items():
+            for (b_prev, used_prev), cost_prev in states.items():
                 prev_poly = bases[b_prev]
                 for b_new, base in enumerate(bases):
                     rel = target - base
                     if self.legal(op, rel) is None:
                         continue
                     delta = base - prev_poly
-                    c = cost_prev + self.cost(comp, delta)
-                    if c < nxt.get(b_new, inf):
-                        nxt[b_new] = c
-                        par[b_new] = (b_prev, rel, delta)
+                    info = self.planned(comp, delta)
+                    if info is None:
+                        st = (b_new, used_prev)
+                        c = cost_prev + self.cost(comp, delta)
+                        if c < nxt.get(st, 1 << 30):
+                            nxt[st] = c
+                            par[st] = (b_prev, used_prev)
+                    else:
+                        key, plain, planned = info
+                        if key in used_prev:
+                            st = (b_new, used_prev)
+                            c = cost_prev + planned
+                            if c < nxt.get(st, 1 << 30):
+                                nxt[st] = c
+                                par[st] = (b_prev, used_prev)
+                        else:
+                            st = (b_new, used_prev)
+                            c = cost_prev + plain
+                            if c < nxt.get(st, 1 << 30):
+                                nxt[st] = c
+                                par[st] = (b_prev, used_prev)
+                            st2 = (b_new, used_prev | {key})
+                            c2 = cost_prev + planned
+                            if c2 < nxt.get(st2, 1 << 30):
+                                nxt[st2] = c2
+                                par[st2] = (b_prev, used_prev)
             if not nxt:
                 return None
-            states = nxt
-            parents.append(par)
+            states = self._prune(nxt)
+            parents.append({st: par[st] for st in states})
 
-        best = None
-        for b_end, cost_end in states.items():
+        # final advance transition and options by used offset set
+        finals = {}
+        for (b_end, used_end), cost_end in states.items():
             end_poly = bases[b_end]
             if step is not None:
                 final = step - (end_poly - home)
@@ -181,71 +262,145 @@ class _region:
                 if not _zero(end_poly - home):
                     continue
                 final = offpoly.const(0)
-            total = cost_end + self.cost(comp, final)
-            if best is None or total < best[0]:
-                best = (total, b_end, final)
-        if best is None:
-            return None
-        _, b_end, final = best
-
-        chosen = [None] * len(access_ops)
-        b = b_end
-        for i in range(len(access_ops) - 1, -1, -1):
-            chosen[i] = bases[b]
-            b = parents[i][b][0]
-
-        inserts, replace = {}, {}
-        prev = home
-        for op, target, base in zip(access_ops, targets, chosen):
-            delta = base - prev
-            if not _zero(delta):
-                m = lsc_addr_compute(comp, reg, reg, delta, self.scalar_tile)
-                inserts.setdefault(id(op), []).append(m)
-            if _zero(target - base):
-                op.properties["at_register"] = True
+            info = self.planned(comp, final)
+            candidates = []
+            if info is None:
+                candidates.append((used_end, cost_end + self.cost(comp, final)))
             else:
-                op.properties.pop("at_register", None)
-            prev = base
-        if advance is not None:
-            new = lsc_addr_compute(comp, reg, reg, final, self.scalar_tile)
-            new.properties = dict(advance.properties or {})
-            new.properties["advance"] = advance.properties["advance"]
-            replace[id(advance)] = new
-        remove_ids = {id(body[p]) for p in moves}
-        if advance is not None:
-            remove_ids.add(id(advance))
-        created = len(moves) + (1 if advance is not None else 0)
-        return remove_ids, inserts, replace, created
+                key, plain, planned = info
+                if key in used_end:
+                    candidates.append((used_end, cost_end + planned))
+                else:
+                    candidates.append((used_end, cost_end + plain))
+                    candidates.append((used_end | {key}, cost_end + planned))
+            for used_final, cost_final in candidates:
+                old = finals.get(used_final)
+                if old is not None and old[0] <= cost_final:
+                    continue
+                # backtrace the access bases
+                chosen = [None] * len(access_ops)
+                st = (b_end, used_end)
+                for i in range(len(access_ops) - 1, -1, -1):
+                    chosen[i] = bases[st[0]]
+                    st = parents[i][st]
+                finals[used_final] = (cost_final, chosen, final)
+        if not finals:
+            return None
 
-    def run(self) -> int:
-        comps = set()
+        # Pareto options: a higher cost with a superset of offsets is dominated
+        items = sorted(finals.items(), key=lambda kv: (kv[1][0], len(kv[0]),
+                                                       sorted(str(k) for k in kv[0])))
+        options = []
+        for used, entry in items:
+            if any(o["used"].issubset(used) and o["cost"] <= entry[0] for o in options):
+                continue
+            options.append({"used": used, "cost": entry[0],
+                            "bases": tuple(entry[1]), "final": entry[2]})
+        return _reg_plan(comp, reg, home, access_ops, targets, moves, advance, step, options)
+
+    def analyze(self):
+        comps = []
         for op in self.ops:
             if isinstance(op, (lsc_load, lsc_store)):
-                comps.add((op.indices[0].component, op.indices[0].indices[0]))
+                key = (op.indices[0].component, op.indices[0].indices[0])
+                if key not in comps:
+                    comps.append(key)
         plans = []
         for comp, reg in comps:
-            plan = self.optimize_reg(comp, reg)
+            plan = self.analyze_reg(comp, reg)
             if plan is not None:
                 plans.append(plan)
-        if not plans:
-            return 0
-        remove_ids, inserts, replace = set(), {}, {}
-        for rem, ins, rep, created in plans:
-            remove_ids |= rem
-            for k, v in ins.items():
-                inserts.setdefault(k, []).extend(v)
-            replace.update(rep)
+        return plans
+
+
+def _combine_regions(regions):
+    """
+    Whole-program cost curve: plans for each budget k = 0..Kmax from each
+    region's Pareto options, sharing offset registers by their polynomial key
+    """
+    states = {frozenset(): (0, [])}
+    for rp in regions:
+        nxt = {}
+        for used, (cost, choices) in states.items():
+            for idx, opt in enumerate(rp.options):
+                u2 = used | opt["used"]
+                c2 = cost + opt["cost"]
+                old = nxt.get(u2)
+                if old is None or c2 < old[0]:
+                    nxt[u2] = (c2, choices + [idx])
+        # drop states dominated by a subset with no higher cost
+        items = sorted(nxt.items(), key=lambda kv: (len(kv[0]), kv[1][0],
+                                                     sorted(str(k) for k in kv[0])))
+        states = {}
+        for used, val in items:
+            if any(s.issubset(used) and c <= val[0] for s, (c, _) in states.items()):
+                continue
+            states[used] = val
+    if not states:
+        return {}
+    kmax = max(len(used) for used in states)
+    plans = {}
+    for k in range(kmax + 1):
+        cand = [(cost, len(used), sorted(str(x) for x in used), used, choices)
+                for used, (cost, choices) in states.items() if len(used) <= k]
+        if not cand:
+            continue
+        cand.sort(key=lambda x: (x[0], x[1], x[2]))
+        cost, _, _, used, choices = cand[0]
+        plans[k] = {"cost": cost, "offsets": set(used), "choices": choices}
+    return plans
+
+
+def choose_addrplan(program):
+    """
+    Prune the address-plan branches to the one the offset-register budget
+    reaches (after max-offset-registers auto has become a number), set the
+    access at-register hints and the forced offsets for the speller
+
+    :param program: the specialized IR
+    :return: the chosen branch k, or None where the optimizer didn't run
+    """
+    plans = program.addr_plans
+    if not plans:
+        return None
+    k = min(max(0, program.offset_registers or 0), max(plans))
+    chosen = plans[k]
+    branch = _plan_branch(k)
+    kept = 0
+    dropped = 0
+
+    def prune(ops):
+        nonlocal kept, dropped
         out = []
-        for op in self.ops:
-            if id(op) in replace:
-                out.append(replace[id(op)])
+        for op in ops:
+            d = op.decision
+            if d is not None and ADDR_PLAN == d.family:
+                if d == branch:
+                    op.decision = None
+                    out.append(op)
+                    kept += 1
+                else:
+                    dropped += 1
                 continue
-            if id(op) in remove_ids:
-                continue
-            out.extend(inserts.get(id(op), []))
             out.append(op)
-        self.ops[:] = out
-        return sum(created for _, _, _, created in plans)
+        return out
+
+    for block in program.blocks + [b for case in program.cases for b in case.blocks]:
+        for section in ("init", "prologue", "body", "epilogue", "tail", "subtail"):
+            ops = getattr(block, section) or []
+            if not ops:
+                continue
+            new = prune(ops)
+            if new != ops:
+                setattr(block, section, new)
+    for op, flag in chosen["access"]:
+        if flag:
+            op.properties["at_register"] = True
+        else:
+            op.properties.pop("at_register", None)
+    program.addr_plan = k
+    program.addr_plan_offsets = set(chosen["offsets"])
+    return k
 
 
 class addrmerge(lsc_irmod):
@@ -267,9 +422,10 @@ class addrmerge(lsc_irmod):
     anything across sections, loops or labels.
 
     Loop bodies additionally run the two-pass address optimizer: analysis
-    chooses the minimal sequence of in-place bumps and direct access forms per
-    component register, then the rewrite replaces the moves and access forms
-    before spelling and offset planning (shared cost model).
+    computes the minimal plan for each number of offset registers available
+    (shared cost model), tags each budget's moves with an addrplan decision,
+    and allocation prunes to the one the offset-register budget reaches before
+    spelling and offset planning.
     """
     name = "addrmerge"
     description = "an address register's moves with nothing between using it merged into one"
@@ -366,20 +522,85 @@ class addrmerge(lsc_irmod):
         explicit = "EXPLICIT" == self.ctx.gen.isa_setup().predication().name
         changed = 0
         starts = self._start_positions(program) if explicit else {}
+        groups = []
+        all_regions = []
+        # first analyze every loop body that can be optimized; leave its
+        # legacy merge for after if it has no plans
         for block, section in blocks_and_sections(program):
             ops = getattr(block, section) or []
             if not ops:
                 continue
-            if explicit and self.values.get("optimize") and isinstance(block.loop_index, str) and "body" == section:
+            if explicit and self.values.get("optimize") and isinstance(block.loop_index, str) \
+                    and "body" == section:
                 region = _region(self, program, block, section, ops,
                                  starts.get((id(block), section), {}))
-                sites = region.run()
-                if sites:
-                    setattr(block, section, region.ops)
-                    changed += sites
+                regs = region.analyze()
+                if regs:
+                    groups.append((block, section, region, regs))
+                    all_regions.extend(regs)
                     continue
             kept, merged = self._legacy_section(ops, vectors)
             if merged:
                 setattr(block, section, kept)
                 changed += merged
+        if not groups:
+            return changed
+
+        plans = _combine_regions(all_regions)
+        if not plans:
+            return changed
+        kmax = max(plans)
+        plan_access = {}
+        for k in plans:
+            access_flags = []
+            for idx, rp in enumerate(all_regions):
+                opt = rp.options[plans[k]["choices"][idx]]
+                for op, target, base in zip(rp.access_ops, rp.targets, opt["bases"]):
+                    access_flags.append((op, _zero(target - base)))
+            plan_access[k] = access_flags
+
+        # rewrite each optimized section with all budget branches; decide later
+        # keeps one branch per program question
+        cursor = 0
+        for block, section, region, regs in groups:
+            inserts, replace = {}, {}
+            remove_ids = set()
+            for idx, rp in enumerate(regs):
+                remove_ids |= {id(m) for m in rp.moves}
+                if rp.advance is not None:
+                    remove_ids.add(id(rp.advance))
+                for k in range(kmax + 1):
+                    opt = rp.options[plans[k]["choices"][cursor + idx]]
+                    branch = _plan_branch(k)
+                    prev = rp.home
+                    for op, target, base in zip(rp.access_ops, rp.targets, opt["bases"]):
+                        delta = base - prev
+                        if not _zero(delta):
+                            m = lsc_addr_compute(rp.comp, rp.reg, rp.reg, delta, self.scalar_tile)
+                            m.decision = branch
+                            inserts.setdefault(id(op), []).append(m)
+                        prev = base
+                    if rp.advance is not None:
+                        new = lsc_addr_compute(rp.comp, rp.reg, rp.reg, opt["final"],
+                                               self.scalar_tile)
+                        new.properties = dict(rp.advance.properties or {})
+                        new.decision = branch
+                        replace.setdefault(id(rp.advance), []).append(new)
+            out = []
+            for op in region.ops:
+                if id(op) in replace:
+                    out.extend(replace[id(op)])
+                    continue
+                if id(op) in remove_ids:
+                    continue
+                out.extend(inserts.get(id(op), []))
+                out.append(op)
+            setattr(block, section, out)
+            cursor += len(regs)
+            changed += sum(len(rp.moves) + (1 if rp.advance is not None else 0) for rp in regs)
+
+        program.addr_plans = {
+            k: {"offsets": plans[k]["offsets"], "access": plan_access[k], "cost": plans[k]["cost"]}
+            for k in plans
+        }
         return changed

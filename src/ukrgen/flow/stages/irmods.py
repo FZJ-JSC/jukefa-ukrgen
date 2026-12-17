@@ -153,15 +153,17 @@ class post_specialize_irmod_stage(irmod_stage_base):
         # (specializers/addresses.py) - before scheduling: the scheduler places
         # each step. max-offset-registers auto: the budget a first run measured
         for p in self.context.programs:
+            auto = p.offset_registers is not None and p.offset_registers < 0
+            if auto:
+                # --max-offset-registers auto: the registers the analysis
+                # leaves free, taken once - the flow used to run again for
+                # the emitter's measurement (docs/REGISTER_ALLOCATION.md, C')
+                p.offset_registers = allocation.budget(
+                    p, allocation.resources.of(p, self.context.gen,
+                                               self.context.component_dts))
+            from ...irmod.lsc.addrmerge import choose_addrplan
+            choose_addrplan(p)
             if spells(p):
-                auto = p.offset_registers is not None and p.offset_registers < 0
-                if auto:
-                    # --max-offset-registers auto: the registers the analysis
-                    # leaves free, taken once - the flow used to run again for
-                    # the emitter's measurement (docs/REGISTER_ALLOCATION.md, C')
-                    p.offset_registers = allocation.budget(
-                        p, allocation.resources.of(p, self.context.gen,
-                                                   self.context.component_dts))
                 speller = address_speller(self.context)
                 speller.spell(p)
                 # the setup's values first: the counted ones ask kept-or-inline,

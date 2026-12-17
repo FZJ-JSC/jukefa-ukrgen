@@ -357,7 +357,10 @@ class address_speller:
         for block in program.blocks + [b for case in program.cases for b in case.blocks]:
             for section in SECTIONS:
                 visit(getattr(block, section) or [], 10 if "body" == section else 1)
-        ranked = sorted(found.items(), key=lambda kv: -kv[1][0] * (kv[1][1] - 1))
+        forced = program.addr_plan_offsets
+        ranked = sorted(found.items(), key=lambda kv: (
+            0 if forced and kv[0] in forced else 1,
+            -kv[1][0] * (kv[1][1] - 1)))
         if budget <= 0:
             return {}
         return {key: (amount, uses * (cost - 1)) for key, (uses, cost, amount) in ranked}

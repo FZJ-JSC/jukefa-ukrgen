@@ -23,5 +23,6 @@ families:
     sched-buckets: "t:2,vf:2"
     A-max-preload: '4'
     B-max-preload: '4'
+    max-offset-registers: auto
     unroll_loops-factor: '4'
     unroll_loops-registers: '2'

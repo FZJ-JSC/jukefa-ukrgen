@@ -1,35 +1,37 @@
 # Address bump optimization plan (two-pass addrmerge)
 
-Status: phase 1 and the first cut of phase 2 are done in the worktree (uncommitted);
-phase 3 (multi-budget offset-register decisions) is next.
+Status: phases 1-3 implemented in the worktree (uncommitted). Access reordering
+remains future work.
 
-- Phase 1: shared address cost model (`specializers/addresses.py`: `DEFAULT_ADDRESS_COSTS`,
-  `parse_address_costs`, `address_cost_model`; `address_speller.cost_model`, `offset_cost`
-  delegates to it, `offset_cost_plain` legacy) and `addrmerge` `costs` parameter; tests
-  `test_address_costs`.
-- Phase 2 (first cut, SVE/SME): two-pass `_region` optimizer in `irmod/lsc/addrmerge.py`
-  runs on loop bodies before spelling; DP over pointer bases = home + access targets,
-  legal forms plain / pure-VL VOFFSET / immediate, shared cost model; rewrites in-place
-  moves and final loop advance (`delta = step - walked`, same `advance` property), updates
-  access `at_register`; `addrmerge-optimize` parameter (default on).
-  `specializers/signature.py:adapt_access` on SVE/SME (`predication == EXPLICIT`) bumps
-  the assigned address register by `const + VL*vl` instead of using `scratch[comp]`.
-  Other ISAs (RVV) keep the old scratch path and are not optimized yet: removing scratch
-  there regressed RVV goldens and `test_offset_registers_auto`.
-- Verification: full suite **538 passed, 2 skipped, 372 subtests**; goldens re-recorded
-  (all 30 same) for 4 SVE/SME files (3 split + sme fopa_bc opa); QEMU all 21 split
-  symbols and sme fopa_bc opa at SVL 256/512 pass `81 runs, 0 wrong`.
-- Split body counts with block-lane config + `max-offset-registers=auto` (FP64 split_m
-  `2vx4v_2x4v`): default without optimizer 103 (scratch), optimizer with single
-  shared A pointer (negative offsets) 101, with perpart A two pointers 102. Remaining
-  address moves vs the ~97 floor: body access order has part0 k2..k5 then part1
-  k4..k7 (preload-shifted), so the DP needs more than 4 row bases; access reordering
-  and shared-cost/multi-budget decisions are phase 3 work.
-- Fixed while debugging phase 2: replacement advance ops must be checked before
-  `remove_ids` in `_region.run`; barriers must ignore accesses of other registers of
-  the same component; body-start positions must be simulated through start blocks
-  (BASE_REGISTER key `(comp, -1)` via `_ak`) and prologue, not read from `addr_setup`.
-- Handoff/WIP patch from the earlier debugging session is superseded by the worktree.
+- Phase 1: shared address cost model (`specializers/addresses.py`:
+  `DEFAULT_ADDRESS_COSTS`, `parse_address_costs`, `address_cost_model`;
+  `address_speller.cost_model`, `offset_cost` delegates to it, `offset_cost_plain`
+  legacy) and `addrmerge` `costs` parameter.
+- Phase 2: two-pass optimizer in `irmod/lsc/addrmerge.py` for SVE/SME loop bodies,
+  before spelling; SVE/SME `specializers/signature.py:adapt_access` bumps the assigned
+  register by `const + VL*vl` instead of using `scratch[comp]` (RVV keeps the old path).
+- Phase 3: multi-budget plans and decisions. `_region` DP tracks the set of offset
+  polynomials used by planned transitions (`used`, cost Pareto options); `_combine_regions`
+  builds a whole-program cost curve for budgets 0..Kmax, sharing offset registers by
+  polynomial key; `addrmerge.apply` emits one branch per budget, tagged
+  `decision("addrplan", ("program",), "k<n>")`; `choose_addrplan` runs in
+  `post_specialize_irmod_stage.finish` before spelling (even when SPELL_ADDRESSES is
+  off), prunes to branch min(offset_registers, Kmax), applies access `at_register`
+  flags, and sets `program.addr_plan_offsets`; `address_speller.ranked` gives those
+  forced polynomials first claim on the offset-register budget.
+- Verification: full suite 541 passed, 2 skipped, 372 subtests; QEMU all 21 split
+  symbols at SVL 256/512 `81 runs, 0 wrong`; default configs still re-use the same
+  goldens (no golden re-record needed in phase 3).
+- Configs: `max-offset-registers: auto` added to `smesve/fopa_fma_split` and
+  `smesve/fopa_fma_split_n` gemm YAMLs (current `gemm_fma_bc` preset: body 106).
+  Block-lane variants are separate config dirs `smesve/fopa_fma_split_blocklane` and
+  `smesve/fopa_fma_split_n_blocklane` (same packm files copied): FMA part preset
+  `gemm_fma_blocklane_vindex`, `max-offset-registers: auto`, and loop `order: knm`
+  for m-split / `order: kmn` for n-split. FP64 default body is 100 for both split
+  directions (the mirrored order is one instruction worse: 101); perpart two A
+  pointers is 102. Current split goldens re-recorded for auto, all 40 block-lane
+  kernels and 21 current split symbols QEMU-verified at SVL 256/512.
+- Access reordering (part0 k2..k5 then part1 k4..k7) is future work.
 
 ## Goal
 

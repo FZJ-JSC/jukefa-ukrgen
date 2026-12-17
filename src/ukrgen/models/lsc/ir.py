@@ -350,6 +350,12 @@ class ir_program:
     #: move needs (a strided walk's row change: rs - (n - R) cs), computed once
     #: - the moves used most, saving the most instructions, first
     offset_registers : int = 0
+    #: the address optimizer's budget plans (k -> offsets, access flags, cost)
+    addr_plans : dict = field(default_factory=dict)
+    #: the chosen address-plan branch after pruning (None: no optimizer ran)
+    addr_plan : int = -1
+    #: offset polynomial keys the chosen plan needs register priority for
+    addr_plan_offsets : set = field(default_factory=set)
     #: the decisions the allocator took, the operations generated for the
     #: others dropped by `decisions.decide`
     decisions : frozenset[decision] = frozenset()

@@ -107,6 +107,48 @@ class test_decide(unittest.TestCase):
         self.assertLess(len(loop.reads), reads)
 
 
+class test_addrplan_decisions(unittest.TestCase):
+    """The optimizer's bureaucratic budget branches prune to one plan"""
+
+    def test_a_multi_branch_question_keeps_one_branch(self):
+        for k in (0, 1, 2):
+            kept, dropped = load(), load(decision("addrplan", ("program",), "k1"))
+            ir = program(kept, dropped)
+            self.assertEqual(0 if 1 == k else 1,
+                             decide(ir, {decision("addrplan", ("program",), f"k{k}")}))
+            self.assertEqual([kept, dropped] if 1 == k else [kept],
+                             ir.blocks[0].sections["body"])
+
+    def test_choose_addrplan_prunes_the_branches(self):
+        from ukrgen.irmod.lsc.addrmerge import choose_addrplan
+        acc = load()
+        b0 = load(decision("addrplan", ("program",), "k0"))
+        b1 = load(decision("addrplan", ("program",), "k1"))
+        ir = program(acc, b0, b1)
+        ir.addr_plans = {0: {"offsets": set(), "access": [(acc, False)], "cost": 10},
+                         1: {"offsets": {("2*VL + 2", "A")}, "access": [(acc, True)], "cost": 8}}
+        ir.offset_registers = 1
+        self.assertEqual(1, choose_addrplan(ir))
+        self.assertEqual([acc, b1], ir.blocks[0].sections["body"])
+        self.assertIsNone(b1.decision)
+        self.assertEqual({("2*VL + 2", "A")}, ir.addr_plan_offsets)
+        self.assertTrue(acc.properties.get("at_register"))
+        self.assertEqual(1, ir.addr_plan)
+
+    def test_choose_addrplan_budget_zero_takes_plain(self):
+        from ukrgen.irmod.lsc.addrmerge import choose_addrplan
+        acc = load()
+        b0 = load(decision("addrplan", ("program",), "k0"))
+        b1 = load(decision("addrplan", ("program",), "k1"))
+        ir = program(acc, b0, b1)
+        ir.addr_plans = {0: {"offsets": set(), "access": [], "cost": 10},
+                         1: {"offsets": {("2*VL + 2", "A")}, "access": [], "cost": 8}}
+        ir.offset_registers = 0
+        self.assertEqual(0, choose_addrplan(ir))
+        self.assertEqual([acc, b0], ir.blocks[0].sections["body"])
+        self.assertEqual(set(), ir.addr_plan_offsets)
+
+
 class test_offsets(unittest.TestCase):
     """What the allocation takes of the offsets' two spellings"""
 
